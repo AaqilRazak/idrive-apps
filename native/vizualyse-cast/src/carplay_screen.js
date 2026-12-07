@@ -83,12 +83,15 @@ const TARGETS = {
      * the outer ~130 px each side of the 1088 target, so the phone draws 984x480,
      * placed at x 52-1036 (widened from 864 on request, 24, 12 and 24 px each side,
      * into the fade): its edges fade out (only the vignette's rounded top corners
-     * cut). Safe area 340x435 at y 20, centred: on the car (2026-11-04) the
-     * directions card at the top edge, the car below it, the time / distance
-     * card at the bottom (ends ~y 452); the owner's pick after y 110 h 330,
-     * h 440 and h 455 (the card touched the bottom). */
+     * cut). Safe area 340x380 at y 72, centred (0.4.4): the directions card
+     * at its top edge, below the car's model badge, which the cluster draws
+     * over the top of the map area to y ~64 (the slot over it, "The car's
+     * badge"; y 72 as waze-on-cluster's PATCH.md "Safe area"); the car below
+     * the card, the time / distance card at its bottom (ends ~y 452, as
+     * 0.3.x-0.4.3's 340x435 at y 20 did: the owner's pick after y 110 h 330,
+     * h 440 and h 455, where the card touched the bottom). */
     map: { display: { w: 984, h: 480, fps: 30 }, w: 984, h: 480, fps: 20, xband: [52 / 1088, 1036 / 1088],
-        safe: { w: 340, h: 435, y: 20 } },
+        safe: { w: 340, h: 380, y: 72 } },
     hud: { like: 'map', w: 528, h: 192, fps: 15,
         alt: { display: { w: 1056, h: 384, fps: 30 } } },
 };

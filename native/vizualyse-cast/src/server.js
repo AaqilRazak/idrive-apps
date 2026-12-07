@@ -173,6 +173,9 @@ settings.carplayResume = settings.carplayResume === 'map' || settings.carplayRes
 const BOX = 0x1000310, BADGE_SLOTS = [0x105, 0x103], BADGE_RELEASE_MS = 5000;
 const badge = { hold: true, route: null, since: Date.now(), boxGone: null, text: null, why: 'no report from cluster-render yet' };
 function guideHold() { return settings.showBadge ? badge.hold : true; }
+/* Cast's layers on the cluster map don't give way to BMW's assisted driving
+ * view (cluster-render 0.9 `yield`); see play() */
+const MAP_YIELD = false;
 delete settings.carplayView;   /* 0.3.6's view setting: the two card switches replace it */
 delete settings.carplayShape; delete settings.carplayVignette;   /* 0.3.5's, removed */
 function saveSettings() {
@@ -214,7 +217,7 @@ function updateQr() {
         /* contend: take the centre from the stock map (cluster-render's
          * take-over), as the Waze map does; without it the layer waits for a
          * free slot, which in Map view never comes. */
-        qrLayer = cr.image({ target: 'map', contend: true, guide_hold: guideHold(), x: Math.round((W - q.size) / 2), y: Math.round((H - q.size) / 2),
+        qrLayer = cr.image({ target: 'map', contend: true, guide_hold: guideHold(), yield: MAP_YIELD, x: Math.round((W - q.size) / 2), y: Math.round((H - q.size) / 2),
             w: q.size, h: q.size, iw: q.size, ih: q.size, visible: show });
         cr.pixels(qrLayer, null, q.px);
         qrUrl = url;
@@ -422,6 +425,12 @@ function play(opts) {
              * only the changed ones (a service that doesn't offer it ignores
              * it and writes the layer exact) */
             p.layerOpts = { target: o.target, z: 1, contend: true, prewarm: true, guide_hold: guideHold(), x: r.x, y: r.y, w: r.w, h: r.h, vw: o.w, vh: o.h, fps: o.fps };
+            /* the cluster map never steps aside for BMW's assisted driving
+             * view (cluster-render 0.9's map yield, slot 0x111): it stays
+             * shown under it (the KOMBI draws the view over the middle of
+             * the map area) and is there the moment the view goes. The HUD
+             * keeps giving way to calls and pop-ups (yield as it was). */
+            if (o.target === 'map') p.layerOpts.yield = MAP_YIELD;
             if (perf && o.h % 4 === 0) p.layerOpts.always_packed = true;
             /* performance mode: back from a pop-up, BMW's assisted driving
              * view or a lock, the map waits up to 100 ms for a new frame

@@ -147,5 +147,12 @@ ok('the mode off: nothing starts by itself', c.plays.length === 1);
 ok('the mode\'s map layer asks for fresh_ms (100 ms) and always_packed', /if \(perf\) p\.layerOpts\.fresh_ms = PERF_FRESH_MS;/.test(src) &&
     /PERF_FRESH_MS = 100\b/.test(src) && /if \(perf && o\.h % 4 === 0\) p\.layerOpts\.always_packed = true;/.test(src));
 
+ok('the cluster map never gives way to BMW\'s assisted driving view: yield 0 on the map\'s video and QR layers, the HUD as before',
+    /const MAP_YIELD = false;/.test(src) && /if \(o\.target === 'map'\) p\.layerOpts\.yield = MAP_YIELD;/.test(src) &&
+    /qrLayer = cr\.image\(\{ target: 'map',[^}]*yield: MAP_YIELD/.test(src));
+const sa = require(path.join(__dirname, '..', 'src', 'carplay_screen.js')).safeAreaFor('map');
+ok('the directions card below the car\'s badge: the safe area from y 72 (the badge to ~64), its bottom at 452 as before',
+    sa && sa.y === 72 && sa.y + sa.h === 452 && sa.w === 340 && sa.x === 322);
+
 console.log(failed ? failed + ' FAILED' : 'all badge and performance mode tests passed');
 process.exit(failed ? 1 : 0);
