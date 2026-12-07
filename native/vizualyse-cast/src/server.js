@@ -423,6 +423,10 @@ function play(opts) {
              * it and writes the layer exact) */
             p.layerOpts = { target: o.target, z: 1, contend: true, prewarm: true, guide_hold: guideHold(), x: r.x, y: r.y, w: r.w, h: r.h, vw: o.w, vh: o.h, fps: o.fps };
             if (perf && o.h % 4 === 0) p.layerOpts.always_packed = true;
+            /* performance mode: back from a pop-up, BMW's assisted driving
+             * view or a lock, the map waits up to 100 ms for a new frame
+             * rather than showing the one from before (cluster-render 0.9) */
+            if (perf) p.layerOpts.fresh_ms = PERF_FRESH_MS;
             p.video = cr.video(p.layerOpts);
         }
         let parts = [], have = 0;
@@ -800,8 +804,10 @@ function setShowBadge(on) {
  *    parked behind it (or waiting while it holds the slot), the layer is made
  *    again, as a Cluster tap does, at most once a RETAKE_GAP_MS and
  *    RETAKE_MAX times before the map is shown again; never for a slot lock
- *    (a warning, a door), a refusal, or the HUD (which gives way to calls). */
-const STALL_MS = 5000, STALL_GAP_MS = 20000;
+ *    (a warning, a door), a refusal, the map giving way (a pop-up, BMW's
+ *    assisted driving view) or the HUD (which gives way to calls);
+ *  - cluster-render's fresh_ms: back after giving way, a new frame first. */
+const STALL_MS = 5000, STALL_GAP_MS = 20000, PERF_FRESH_MS = 100;
 const RETAKE_AFTER_MS = 20000, RETAKE_GAP_MS = 60000, RETAKE_MAX = 3, RETAKE_SHOWN_MS = 10000;
 let perfNote = null;   /* the last thing the mode did, for the status */
 const mapTarget = { state: null, holder: null, reason: '', since: Date.now(), retakes: 0, lastRetake: -Infinity };
@@ -854,7 +860,10 @@ function perfTick(now) {
     if (p.video && p.layerOpts && p.layerOpts.target === 'map') {
         const t = mapTarget;
         if (t.state === 'shown' && now - t.since >= RETAKE_SHOWN_MS) t.retakes = 0;
-        const behind = t.holder === 'stock' && !/lock|refused/i.test(t.reason || '') &&
+        /* never while the map gives way (a pop-up, BMW's assisted driving
+         * view: cluster-render 0.9's "a stock pop-up shows in its place"),
+         * for a lock or a refusal */
+        const behind = t.holder === 'stock' && !/lock|refused|pop-up|yield|assist/i.test(t.reason || '') &&
             (t.state === 'parked' || (t.state === 'waiting' && /slot in use/.test(t.reason || '')));
         if (behind && now - t.since >= RETAKE_AFTER_MS && now - t.lastRetake >= RETAKE_GAP_MS && t.retakes < RETAKE_MAX) {
             t.retakes++; t.lastRetake = now;

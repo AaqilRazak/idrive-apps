@@ -194,13 +194,21 @@ nothing is lost, then what it gains:
 | The CarPlay output you picked starts again by itself once hook111 is ready (car start, tool restart) | only the CarPlay picture, only what you picked last; not while another tool asks for the cluster | a Stop, a stream URL or the second screen off forgets it | no tap after a start |
 | At most 3 s between listener runs while the phone streams (not up to 30) | only while hook111 says the phone streams | the same doubling otherwise | the picture back in seconds |
 | ffmpeg started again when the phone's frames reach hook111 and none reach the tool for 5 s | at most once in 20 s | — | a stuck decoder recovers by itself |
-| The cluster map made again (as a Cluster tap does) after 20 s parked behind the stock map, or waiting while it holds the slot | at most once a minute and 3 times before the map shows again; never for a slot lock (a warning, a door), a refusal, or the HUD (which gives way to calls) | — | no tap when the car's own map took the slot back |
+| The cluster map made again (as a Cluster tap does) after 20 s parked behind the stock map, or waiting while it holds the slot | at most once a minute and 3 times before the map shows again; never for a slot lock (a warning, a door), a refusal, the map giving way (a pop-up, BMW's assisted driving view: cluster-render 0.9 yields `map` to them), or the HUD (which gives way to calls) | — | no tap when the car's own map took the slot back |
+| cluster-render's `fresh_ms` (100 ms, since 0.4.3) | the service's own option (0.9); an older one ignores it | — | back from a pop-up, the assisted driving view or a lock, the map shows a new frame first, not the one from before |
 
 Turning it on or off restarts a playing CarPlay picture with it. The phone
 page and the Info tab say what it last did (`/api/status` `perf`).
 `{"cmd":"perfMode","on":…}`, `POST /api/perf-mode`. Not yet on a car: the
 head unit's CPU at 30 frames a second is the thing to watch (`top`: ffmpeg,
 node, cluster-render).
+
+Since 0.4.3 Cast requires cluster-render 0.9.3 (installed or updated first
+from its own source): its recoveries (a KOMBI that fails every fetch after
+a restart, DCSM heartbeats, paced uploads) and `fresh_ms`. With 0.9 the
+cluster map, Cast's too, gives way to BMW's assisted driving view and comes
+back 1.5 s after it goes, as the stock map does. `test/badge_perf_test.js`
+checks the badge's route decision and the mode's recovery off the car.
 
 0.3.5's shape setting (a taller picture squeezed back) and its vignette are
 gone: on the car the squeeze looked squashed and moved nothing.
