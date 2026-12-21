@@ -44,6 +44,7 @@ const { startControl } = require('./control.js');
 const carplay = require('./carplay_screen.js');
 const { Bus } = require('./mqtt_bus.js');
 const { CastTouch } = require('./touch.js');
+const { TurnCard } = require('./turncard.js');
 
 const HERE = __dirname;
 const STATE_DIR = process.env.CAST_STATE || '/var/opt/vizualyse-cast/state';
@@ -52,6 +53,8 @@ const PROXY_PORT = PORT + 1;
 const INTERNET_UID = 12999;
 const IFNAME = 'wlan0';
 const FFMPEG = process.env.CAST_FFMPEG || path.join(HERE, 'ffmpeg');
+/* the compact turn card's source (turncard/, turncard.js) */
+const TURNCARD = process.env.CAST_TURNCARD || path.join(HERE, 'cast-turncard');
 const PYTHON = '/var/opt/mgu-python/current/bin/python3';
 const LEASE = process.env.CAST_LEASE || '/run/mgu-uplink/lease.json';
 const UPLINK_STATUS = '/run/mgu-uplink/status.json';
@@ -148,6 +151,11 @@ settings.carplayDirections = settings.carplayDirections !== false;
 settings.carplayEta = settings.carplayEta !== false;
 settings.showBadge = settings.showBadge === true;
 settings.perfMode = settings.perfMode === true;
+/* the directions card: 'phone' (the map app's own, as before 0.4.5) or
+ * 'compact' (waze-on-cluster's turn card at the bottom, "The compact turn
+ * card"); smoothMap: the Smoother map option (carplay_screen.frameFor) */
+settings.cardStyle = settings.cardStyle === 'compact' ? 'compact' : 'phone';
+settings.smoothMap = settings.smoothMap === true;
 settings.carplayResume = settings.carplayResume === 'map' || settings.carplayResume === 'hud' ? settings.carplayResume : null;
 
 /* ---- the car's badge --------------------------------------------------------
@@ -326,6 +334,7 @@ function stopPlayer(why, keepPaused) {
     if (!p) return;
     player = null;
     p.stopped = why;
+    syncTurnCard();   /* the compact card goes with the map */
     try { p.ff.kill('SIGTERM'); } catch (e) { /* gone */ }
     setTimeout(() => { try { p.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }, 3000);
     if (p.py) try { p.py.kill('SIGTERM'); } catch (e) { /* gone */ }
@@ -346,12 +355,16 @@ function play(opts) {
     const cp = opts.source === 'carplay';
     /* the experimental performance mode: the CarPlay picture only */
     const perf = cp && settings.perfMode;
-    let o = OUTPUTS[opts.output];
+    let o = OUTPUTS[opts.output], fr = null;
     if (cp) {
         /* the size the phone should draw at (from its next connection), and
          * what goes on to the renderer */
         const t = carplay.TARGETS[opts.output];
         o = Object.assign({}, o, { w: t.w, h: t.h, fps: perf ? carplay.PERF_FPS[opts.output] || t.fps : t.fps }, t.xband ? { xband: t.xband } : {}, t.band ? { band: t.band } : {});
+        /* the frame cluster-render gets: the map's 1088x480 with map_updates
+         * in the performance mode, 736x360 stretched back with Smoother map */
+        fr = carplay.frameFor(opts.output, { perf: perf, smooth: settings.smoothMap });
+        o.w = fr.w; o.h = fr.h;
         try {
             const d = carplay.wantDisplay(opts.output, undefined, settings.carplayCentre, settings.carplayHudAlt);
             if (d) log('carplay: asking for ' + d.wanted + (d.safearea ? ', safe area ' + d.safearea : ', no safe area') +
@@ -371,7 +384,7 @@ function play(opts) {
     if (cp) {
         /* live: no -re; the hook connects to this listener */
         args.push.apply(args, carplay.inputArgs(carplay.state().port));
-        args.push.apply(args, perf ? carplay.perfOutputArgs(opts.output) : carplay.outputArgs(opts.output));
+        args.push.apply(args, perf ? carplay.perfOutputArgs(opts.output, fr) : carplay.outputArgs(opts.output, fr));
         if (preview) args.push.apply(args, carplay.previewArgs());
     } else {
         if (opts.realtime) args.push('-re');
@@ -392,10 +405,11 @@ function play(opts) {
     const env = Object.assign({}, process.env, { http_proxy: 'http://127.0.0.1:' + PROXY_PORT, https_proxy: 'http://127.0.0.1:' + PROXY_PORT });
     /* fd 3: the sound; fd 4: the CarPlay preview */
     const ff = spawn(FFMPEG, args, { env: env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
-    const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf };
+    const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf, smooth: !!(fr && opts.output === 'map' && settings.smoothMap) };
     player = p;
     log('play: ' + opts.shown + ' on ' + opts.output + (opts.audio ? ' with audio at ' + opts.volume + '%' : ' without audio') + (preview ? ', a preview for the touch screen' : '') +
-        (perf ? ', performance mode (every frame, ' + o.fps + ' fps layer' + (cr.alwaysPacked ? ', always_packed' : '') + ')' : ''));
+        (fr && opts.output === 'map' && settings.smoothMap ? ', Smoother map (' + o.w + 'x' + o.h + ' stretched to 984x480)' : '') +
+        (perf ? ', performance mode (every frame, ' + o.fps + ' fps layer' + (fr && fr.mapUpdates ? ', map_updates, ' + o.w + 'x' + o.h : cr.alwaysPacked ? ', always_packed' : '') + ')' : ''));
     ff.on('error', (e) => { p.lastErr.push('ffmpeg: ' + e.message); log('ffmpeg: ' + e.message); });
     /* the preview's pictures: always read (a full pipe would hold the
      * cluster's output back too), kept only while the touch screen draws them */
@@ -416,7 +430,7 @@ function play(opts) {
 
     if (wantVideo) {
         const size = o.w * o.h * 3 / 2, out = Buffer.alloc(size);
-        const r = o.console ? null : placement(o);
+        const r = o.console ? null : (fr && fr.rect) || placement(o);
         if (o.console) consoleVideo.start(o.w, o.h, o.fps);
         /* prewarm: ask for the slot before the first frame (ffmpeg takes a
          * second or two to start); contend: take it from the stock content. */
@@ -431,7 +445,11 @@ function play(opts) {
              * the map area) and is there the moment the view goes. The HUD
              * keeps giving way to calls and pop-ups (yield as it was). */
             if (o.target === 'map') p.layerOpts.yield = MAP_YIELD;
-            if (perf && o.h % 4 === 0) p.layerOpts.always_packed = true;
+            /* performance mode: the map with cluster-render 0.10's map path
+             * (map_updates; always_packed would turn its block dictionary
+             * off), the HUD every write as packed blocks as before */
+            if (fr && fr.mapUpdates) p.layerOpts.map_updates = true;
+            else if (perf && o.h % 4 === 0) p.layerOpts.always_packed = true;
             /* performance mode: back from a pop-up, BMW's assisted driving
              * view or a lock, the map waits up to 100 ms for a new frame
              * rather than showing the one from before (cluster-render 0.9) */
@@ -491,6 +509,7 @@ function play(opts) {
     }
 
     updateQr();
+    syncTurnCard();   /* the compact card's reader starts with the CarPlay map */
     ff.on('exit', (code, sig) => {
         if (player !== p) return;     /* stopped or replaced */
         const ok = code === 0;
@@ -520,6 +539,7 @@ function play(opts) {
                 note: 'listening again for the second screen in ' + Math.round(restartDelay / 1000) + ' s', error: last.error };
             restartTimer = setTimeout(() => { restartTimer = null; if (!player && lastPlay === opts && settings.enabled && !stopping) play(opts); }, restartDelay);
         }
+        syncTurnCard();   /* the card goes with the map; its reader waits for the next run */
         updateQr();
     });
 }
@@ -543,6 +563,8 @@ function status() {
             night: { now: c.night, car: c.nightCar, acked: c.nightAcked } },
         badge: { show: settings.showBadge, shown: settings.showBadge && !badge.hold, route: badge.route, why: badge.why, slot: badge.text },
         perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote },
+        card: cardStatus(Date.now()),
+        smooth: { on: settings.smoothMap },
         outputs: Object.keys(OUTPUTS).filter((k) => k !== 'console' || consoleOut.available()).map((k) => ({ id: k, title: OUTPUTS[k].title })) }, s);
 }
 
@@ -644,6 +666,14 @@ const web = http.createServer((req, res) => {
             setCarplayCentre(b.on === true);
             return json(res, 200, status());
         }
+        if (u.pathname === '/api/card-style') {
+            const why = setCardStyle(b.style);
+            return why ? json(res, 400, { error: why }) : json(res, 200, status());
+        }
+        if (u.pathname === '/api/smooth-map') {
+            setSmoothMap(b.on === true);
+            return json(res, 200, status());
+        }
         if (u.pathname === '/api/perf-mode') {
             setPerfMode(b.on === true);
             return json(res, 200, status());
@@ -718,6 +748,8 @@ const hudAltOn = (out) => out === 'hud' && settings.carplayHudAlt;
  * distance card only. */
 function sceneOpts(out) {
     const alt = hudAltOn(out);
+    /* the compact turn card stands in for the phone's cards: the map alone */
+    if (out === 'map' && tc.effective) return { directions: false, eta: false, wide: !settings.carplayCentre };
     return { directions: alt ? false : settings.carplayDirections, eta: settings.carplayEta, wide: alt || !settings.carplayCentre };
 }
 function syncScene() {
@@ -785,6 +817,7 @@ function applyGuideHold() {
     const hold = guideHold();
     if (player && player.video && o0(player).target === 'map') cr.set(player.video, { guide_hold: hold });
     if (qrLayer) cr.set(qrLayer, { guide_hold: hold });
+    if (tc.layer) cr.set(tc.layer, { guide_hold: hold });
 }
 function setShowBadge(on) {
     settings.showBadge = !!on;
@@ -792,6 +825,132 @@ function setShowBadge(on) {
     applyGuideHold();
     if (cr.ready) cr.status();
     log('badge: ' + (on ? 'shown while no route (the map over it during a route)' : 'as cluster-render decides (its guide hold)'));
+    return null;
+}
+
+/* ---- the compact turn card ---------------------------------------------------
+ * settings.cardStyle 'compact' (0.4.5): in place of the map app's own
+ * directions card, waze-on-cluster's turn card (Robert Nisipeanu's, in
+ * turncard/woc), compact, on one line, at the bottom of the map below the
+ * phone's position arrow (turn_card.h: x 364, y 418 of the 1088x480 map). It
+ * shows the BMW navigation's next manoeuvre, the route box every CarPlay app
+ * that sends guidance fills (Apple Maps, Google Maps, Waze): cast-turncard
+ * reads it over SOME/IP as the HMI's user and draws it; this side puts the
+ * picture on the map and asks the phone for the map alone (no cards of its
+ * own) while the card can stand in for them. The phone's own cards are kept
+ * (cardBlocked):
+ *  - until the reader runs (it starts with the CarPlay map on the cluster;
+ *    after it fails, again in 15 s, doubling to 5 min);
+ *  - while the cluster's Central display area is Off or Assisted Driving
+ *    View, with which BMW keeps no route box for the cluster;
+ *  - for a route that brings no manoeuvre within 15 s (an app that sends no
+ *    guidance), until that route ends.
+ * Only on the cluster map, never on the HUD. */
+const CARD_X = 364, CARD_Y = 418, CARD_STARVED_MS = 15000;
+const tc = {
+    link: new TurnCard(TURNCARD, log), layer: null, w: 0, h: 0, shown: false, card: null,
+    state: { guiding: -1, provider: -1, navView: -1 }, guidingSince: null, cardSeen: false,
+    failures: 0, retryAt: 0, why: null, effective: false,
+};
+tc.link.on('ready', () => { tc.failures = 0; tc.why = null; log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
+tc.link.on('down', (why, stopped) => {
+    const wanted = readerWanted();
+    if (wanted && !stopped) {
+        tc.failures++;
+        tc.retryAt = Date.now() + Math.min(300000, 15000 * Math.pow(2, Math.min(tc.failures - 1, 5)));
+        tc.why = why;
+        log('turncard: ' + why + '; the map app\'s own cards meanwhile, tried again in ' + Math.round((tc.retryAt - Date.now()) / 1000) + ' s');
+    }
+    tc.card = null;
+    tc.state = { guiding: -1, provider: -1, navView: -1 };
+    tc.guidingSince = null;
+    hideCard();
+    syncTurnCard();
+});
+tc.link.on('card', (w, h, px) => { tc.card = { w: w, h: h, px: px }; tc.cardSeen = true; syncTurnCard(); showCard(); });
+tc.link.on('none', () => { tc.card = null; hideCard(); });
+tc.link.on('state', (st) => {
+    if (st.guiding === 1 && tc.state.guiding !== 1) { tc.guidingSince = Date.now(); tc.cardSeen = !!tc.card; }
+    if (st.guiding !== 1) tc.guidingSince = null;
+    if (st.navView !== tc.state.navView) log('turncard: the cluster\'s navigation view ' + st.navView + ' (0 off, 1 route preview, 2 map view, 3 assisted driving view)');
+    tc.state = st;
+    syncTurnCard();
+});
+
+/* The reader runs while the CarPlay map plays on the cluster, and through
+ * the second its ffmpeg takes to listen again (restartTimer); the card shows
+ * only while it plays. */
+function readerWanted() {
+    if (settings.cardStyle !== 'compact' || !settings.enabled || stopping) return false;
+    const opts = player ? player.opts : restartTimer ? lastPlay : null;
+    return !!opts && opts.source === 'carplay' && opts.output === 'map';
+}
+function cardWanted() {
+    return readerWanted() && !!player && player.opts.source === 'carplay' && player.opts.output === 'map';
+}
+/* Why the compact card can't stand in for the phone's own now; null: it can. */
+function cardBlocked(now) {
+    if (!tc.link.ready) return tc.why ? 'the route reader is not running (' + tc.why + ')' : 'starting the route reader';
+    if (tc.state.navView === 0) return 'the cluster\'s Central display area is Off: BMW keeps no route for it';
+    if (tc.state.navView === 3) return 'the cluster\'s Central display area is Assisted Driving View: BMW keeps no route for it';
+    if (tc.state.guiding === 1 && !tc.cardSeen && tc.guidingSince !== null && now - tc.guidingSince >= CARD_STARVED_MS) {
+        return 'this route brings no manoeuvre from the navigation';
+    }
+    return null;
+}
+function syncTurnCard() {
+    const now = Date.now(), reader = readerWanted(), want = cardWanted();
+    if (reader && !tc.link.running() && now >= tc.retryAt) tc.link.start(['--compact']);
+    if (!reader && tc.link.running()) tc.link.stop();
+    if (!reader) { tc.failures = 0; tc.retryAt = 0; tc.why = null; }
+    const eff = want && !cardBlocked(now);
+    if (eff !== tc.effective) {
+        tc.effective = eff;
+        log('turncard: ' + (eff ? 'the compact card in place of the map app\'s own (the phone draws the map alone)'
+            : 'the map app\'s own cards' + (want ? ' (' + cardBlocked(now) + ')' : '')));
+        syncScene();
+        if (eff) showCard(); else hideCard();
+    }
+}
+function showCard() {
+    if (!tc.effective || !tc.card) return;
+    const c = tc.card;
+    if (!tc.layer || tc.w !== c.w || tc.h !== c.h) {
+        if (tc.layer) cr.drop(tc.layer);
+        tc.layer = cr.image({ target: 'map', klass: 'overlay', z: 1, x: CARD_X, y: CARD_Y, w: c.w, h: c.h, iw: c.w, ih: c.h,
+            guide_hold: guideHold(), yield: MAP_YIELD, visible: true });
+        tc.w = c.w; tc.h = c.h;
+        if (!tc.layer) return;
+    }
+    cr.pixels(tc.layer, null, c.px);
+    tc.shown = true;
+}
+function hideCard() {
+    if (tc.layer) cr.drop(tc.layer);
+    tc.layer = null;
+    tc.shown = false;
+}
+function cardStatus(now) {
+    const want = cardWanted();
+    return { style: settings.cardStyle, active: tc.effective, shown: tc.shown, why: want ? cardBlocked(now) : null,
+        guiding: tc.state.guiding, provider: tc.state.provider, navView: tc.state.navView };
+}
+function setCardStyle(style) {
+    if (style !== 'phone' && style !== 'compact') return 'the directions card is phone or compact';
+    settings.cardStyle = style;
+    saveSettings();
+    log('turncard: the directions card ' + (style === 'compact' ? 'compact (at the bottom)' : 'the map app\'s own') + ' saved');
+    syncTurnCard();
+    syncScene();
+    return null;
+}
+/* Smoother map: the CarPlay map at 3/4 size, stretched back (frameFor); the
+ * picture playing starts again with it. */
+function setSmoothMap(on) {
+    settings.smoothMap = !!on;
+    saveSettings();
+    log('smooth: Smoother map ' + (on ? 'on' : 'off') + (player && player.opts.source === 'carplay' && player.opts.output === 'map' ? ': the CarPlay map starts again with it' : ''));
+    if (player && player.opts.source === 'carplay' && player.opts.output === 'map' && settings.enabled) play(carplayOpts('map'));
     return null;
 }
 
@@ -983,6 +1142,8 @@ function command(c) {
     if (c.cmd === 'carplayHudAlt') return setCarplayHudAlt(c.on === true);
     if (c.cmd === 'showBadge') return setShowBadge(c.on === true);
     if (c.cmd === 'perfMode') return setPerfMode(c.on === true);
+    if (c.cmd === 'cardStyle') return setCardStyle(c.style);
+    if (c.cmd === 'smoothMap') return setSmoothMap(c.on === true);
     if (!settings.enabled) return 'Cast to cluster is off';
     if (c.cmd === 'carplay') return playCarplay(c.output);
     if (c.cmd === 'stop') { forgetResume('stopped on the iDrive page'); stopPlayer('stopped on the iDrive page'); return null; }
@@ -1009,6 +1170,8 @@ function shutdown(sig) {
     stopping = true;
     log('stopping (' + sig + ')');
     stopPlayer('shutting down');
+    tc.link.stop();
+    hideCard();
     clearInterval(touchTimer);
     hideTouch('the tool stops');
     bus.close();
@@ -1060,4 +1223,5 @@ setInterval(() => {
     statusTick++;
     if (cr.ready && (settings.showBadge ? statusTick % 2 === 0 : statusTick % 10 === 0)) cr.status();
     perfTick(now);
+    syncTurnCard();
 }, 1000);

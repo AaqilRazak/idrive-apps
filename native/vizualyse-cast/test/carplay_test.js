@@ -24,6 +24,7 @@ const FFMPEG = path.resolve(process.env.FFMPEG || path.join(HERE, 'build', 'ffmp
 let failed = 0;
 function ok(name, cond) { console.log((cond ? 'ok   ' : 'FAIL ') + name); if (!cond) failed++; }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(cond, ms) { const end = Date.now() + (ms || 3000); while (Date.now() < end) { if (cond()) return true; await sleep(50); } return cond(); }
 function tmpdir(n) { return fs.mkdtempSync(path.join(os.tmpdir(), n)); }
 
 /* a fake hook111 run directory */
@@ -232,9 +233,9 @@ function connectWhenListening(port, tries) {
 }
 
 /* ffmpeg with the tool's own arguments: the stream in, I420 frames out */
-async function throughFfmpeg(cp, target, stream, port, look) {
-    const T = cp.TARGETS[target], size = T.w * T.h * 3 / 2;
-    const ff = spawn(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error'].concat(cp.inputArgs(port), cp.outputArgs(target, look)), { stdio: ['ignore', 'pipe', 'pipe'] });
+async function throughFfmpeg(cp, target, stream, port, look, fr) {
+    const T = fr ? { w: fr.w, h: fr.h } : cp.TARGETS[target], size = T.w * T.h * 3 / 2;
+    const ff = spawn(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error'].concat(cp.inputArgs(port), cp.outputArgs(target, fr)), { stdio: ['ignore', 'pipe', 'pipe'] });
     let bytes = 0, err = '', first = Buffer.alloc(0);
     ff.stdout.on('data', (b) => { bytes += b.length; if (first.length < size) first = Buffer.concat([first, b]).slice(0, size); });
     ff.stderr.on('data', (b) => { err += b; });
@@ -285,9 +286,10 @@ function atlasOf(i420, w, h) {
 /* The experimental performance mode's output (perfOutputArgs) as the tool
  * runs it, with the preview: every decoded frame, each byte for byte the
  * atlas the tool makes from I420. */
-async function perfMode(cp, target, stream, port) {
-    const T = cp.TARGETS[target], size = T.w * T.h * 3 / 2;
-    const ff = spawn(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error'].concat(cp.inputArgs(port), cp.perfOutputArgs(target), cp.previewArgs()),
+async function perfMode(cp, target, stream, port, fr) {
+    fr = fr || cp.frameFor(target);
+    const T = { w: fr.w, h: fr.h }, size = T.w * T.h * 3 / 2;
+    const ff = spawn(FFMPEG, ['-nostdin', '-hide_banner', '-loglevel', 'error'].concat(cp.inputArgs(port), cp.perfOutputArgs(target, fr), cp.previewArgs()),
         { stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
     const parts = []; let err = '', pbytes = 0;
     ff.stdout.on('data', (b) => parts.push(b));
@@ -299,11 +301,13 @@ async function perfMode(cp, target, stream, port) {
     const got = Buffer.concat(parts);
     /* the reference: the same fitting, every frame, I420, made into the atlas here */
     const ref = execFileSync(FFMPEG, ['-v', 'error', '-f', 'h264', '-i', stream, '-map', '0:v:0', '-vf',
-        'scale=' + T.w + ':' + T.h + ':force_original_aspect_ratio=decrease:flags=bilinear,pad=' + T.w + ':' + T.h + ':-1:-1,format=yuv420p',
+        'scale=' + fr.pw + ':' + fr.ph + ':force_original_aspect_ratio=decrease:flags=bilinear,pad=' + T.w + ':' + T.h + ':-1:-1,format=yuv420p',
         '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'], { maxBuffer: 1 << 30 });
     let same = got.length === ref.length;
     for (let i = 0; same && i < ref.length / size; i++) same = atlasOf(ref.slice(i * size, (i + 1) * size), T.w, T.h).equals(got.slice(i * size, (i + 1) * size));
-    return { frames: got.length / size, all: ref.length / size, same: same, pictures: pbytes / (cp.PREVIEW.w * cp.PREVIEW.h * 4), code: code, err: err.trim() };
+    /* the first frame's luma, for where the picture sits in the frame */
+    const y = (x, yy) => got[yy * T.w + x];
+    return { frames: got.length / size, all: ref.length / size, same: same, pictures: pbytes / (cp.PREVIEW.w * cp.PREVIEW.h * 4), code: code, err: err.trim(), y: y };
 }
 
 async function streams(cp) {
@@ -340,6 +344,24 @@ async function streams(cp) {
         m.pictures + ' preview pictures, ffmpeg clean', m.same && m.frames === m.all && m.pictures >= 8 && m.code === 0 && !m.err);
     m = await perfMode(cp, 'hud', hudSize, 46215);
     ok('performance mode, hud (1056x384 fitted): every decoded frame (' + m.frames + ' of ' + m.all + '), each the atlas byte for byte', m.same && m.frames === m.all && m.code === 0 && !m.err);
+    /* 0.4.5: the map in a 1088x480 frame for cluster-render 0.10's map path,
+     * and Smoother map's 736x360 */
+    const pf = cp.frameFor('map', { perf: true });
+    m = await perfMode(cp, 'map', makeStream(984, 480, 2, 'color=c=white'), 46216, pf);
+    ok('performance mode, map (0.4.5): the 984x480 picture centred in a 1088x480 frame (black at x 0-51 and 1036-1087, the picture x 52-1035), every decoded frame, the atlas byte for byte, the layer over the whole target with map_updates',
+        m.same && m.frames === m.all && m.code === 0 && !m.err && m.y(10, 240) === 16 && m.y(51, 240) === 16 && m.y(52, 240) > 200 &&
+        m.y(1035, 240) > 200 && m.y(1036, 240) === 16 && m.y(1080, 240) === 16 &&
+        pf.w === 1088 && pf.h === 480 && pf.rect.x === 0 && pf.rect.w === 1088 && pf.mapUpdates === true);
+    const sf = cp.frameFor('map', { smooth: true }), spf = cp.frameFor('map', { smooth: true, perf: true });
+    m = await perfMode(cp, 'map', cluster, 46217, spf);
+    ok('Smoother map: 736x360 frames (' + Math.round(736 * 360 / (984 * 480) * 100) + ' % of the bytes), stretched back over 984x480 at x 52; the atlas byte for byte; map_updates only with the performance mode',
+        m.same && m.frames === m.all && m.code === 0 && !m.err && sf.w === 736 && sf.h === 360 && sf.rect.x === 52 && sf.rect.w === 984 && sf.rect.h === 480 &&
+        sf.mapUpdates === false && spf.mapUpdates === true);
+    r = await throughFfmpeg(cp, 'map', cluster, 46218, undefined, sf);
+    ok('Smoother map without the performance mode: whole 736x360 frames (' + r.frames + '), ffmpeg clean', r.whole && r.frames >= 30 && r.code === 0 && !r.err);
+    const hf = cp.frameFor('hud', { perf: true, smooth: true }), df = cp.frameFor('map');
+    ok('the HUD and the plain map as before (no Smoother, no 1088 frame, no map_updates)', hf.w === 528 && hf.h === 192 && !hf.rect && !hf.mapUpdates &&
+        df.w === 984 && df.h === 480 && !df.rect && !df.mapUpdates && cp.outputArgs('map').join(' ') === cp.outputArgs('map', df).join(' '));
     const pargs = cp.perfOutputArgs('map').join(' ');
     ok('performance mode: no fps filter, every frame once, the layer at the phone\'s 30 on the map and 15 on the HUD',
         !/fps=/.test(pargs) && /-fps_mode passthrough/.test(pargs) && cp.PERF_FPS.map === 30 && cp.PERF_FPS.hud === 15);
@@ -529,7 +551,8 @@ async function perfServer(cluster) {
     const sock = path.join(tmpdir('cast-ctl-'), 'ctl.sock');
     const logs = [];
     const srv = spawn(process.execPath, [path.join(HERE, 'src', 'server.js')], {
-        env: Object.assign({}, process.env, { CAST_STATE: state, CAST_PORT: String(PORT), CAST_CTL_SOCKET: sock, CAST_HOOK_RUN: run, CAST_HOOK_VAR: inst.varDir, CAST_HOOK_ARM: inst.arm, CAST_FFMPEG: FFMPEG }),
+        env: Object.assign({}, process.env, { CAST_STATE: state, CAST_PORT: String(PORT), CAST_CTL_SOCKET: sock, CAST_HOOK_RUN: run, CAST_HOOK_VAR: inst.varDir, CAST_HOOK_ARM: inst.arm, CAST_FFMPEG: FFMPEG,
+            CAST_TURNCARD: path.join(HERE, 'test', 'fake_turncard.js'), FAKE_TC: 'ok', FAKE_TC_LOG: path.join(state, 'turncard.log') }),
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     srv.stdout.on('data', (d) => String(d).split('\n').forEach((l) => l && logs.push(l)));
@@ -564,6 +587,42 @@ async function perfServer(cluster) {
             saved().perfMode === false && n1 === n0 + 1 && !/performance mode/.test(logs.filter((l) => /play: CarPlay second screen on map/.test(l)).slice(-1)[0]));
         r = await post(PORT, '/api/perf-mode', token, { on: true });
         ok('the phone page turns it on again: saved', r.code === 200 && saved().perfMode === true && JSON.parse(r.body).perf.on === true);
+        await until(() => /performance mode \(every frame, 30 fps layer, map_updates, 1088x480\)/.test(logs.filter((l) => /play: CarPlay second screen on map/.test(l)).slice(-1)[0] || ''), 3000);
+        ok('the performance mode\'s map: a 1088x480 frame with map_updates (cluster-render 0.10\'s map path)',
+            /map_updates, 1088x480/.test(logs.filter((l) => /play: CarPlay second screen on map/.test(l)).slice(-1)[0] || ''));
+
+        /* 0.4.5: the compact turn card (test/fake_turncard.js for cast-turncard) */
+        const url = () => { try { return fs.readFileSync(path.join(run, 'url'), 'utf8').trim(); } catch (e) { return null; } };
+        st = JSON.parse((await get(PORT, '/api/status', token)).body);
+        ok('the directions card: the app\'s own by default, no reader', st.card && st.card.style === 'phone' && st.card.active === false &&
+            !fs.existsSync(path.join(state, 'turncard.log')) && url() === 'maps:/car/instrumentcluster?showETA=yes');
+        r = await post(PORT, '/api/card-style', token, { style: 'compact' });
+        ok('the phone page picks the compact card: saved', r.code === 200 && saved().cardStyle === 'compact');
+        let active = false;
+        for (let i = 0; i < 40 && !active; i++) { await sleep(100); st = JSON.parse((await get(PORT, '/api/status', token)).body); active = st.card.active && st.card.shown; }
+        ok('... its reader starts once, the card shows, the phone asked for the map alone (no cards of its own)', active &&
+            fs.readFileSync(path.join(state, 'turncard.log'), 'utf8') === 'start --compact\n' && url() === 'maps:/car/instrumentcluster/map' &&
+            st.card.navView === 2 && st.card.guiding === 1 && st.card.provider === 1);
+        r = await post(PORT, '/api/card-style', token, { style: 'big' });
+        ok('... any other style refused', r.code === 400 && saved().cardStyle === 'compact');
+        const cs = await ctl(sock, { cmd: 'cardStyle', style: 'phone' });
+        let back = false;
+        for (let i = 0; i < 30 && !back; i++) { await sleep(100); back = url() === 'maps:/car/instrumentcluster?showETA=yes'; }
+        st = JSON.parse((await get(PORT, '/api/status', token)).body);
+        ok('control socket, the app\'s own card again: the phone\'s cards back, the compact card gone', !cs.some((l) => l.ev === 'error') && back &&
+            st.card.active === false && st.card.shown === false && saved().cardStyle === 'phone');
+
+        /* 0.4.5: Smoother map */
+        n0 = starts();
+        r = await post(PORT, '/api/smooth-map', token, { on: true });
+        n1 = n0;
+        for (let i = 0; i < 30 && n1 === n0; i++) { await sleep(100); n1 = starts(); }
+        ok('the phone page turns Smoother map on: saved, the CarPlay map started again at 736x360 stretched back', r.code === 200 && saved().smoothMap === true &&
+            JSON.parse(r.body).smooth.on === true && n1 === n0 + 1 &&
+            /Smoother map \(736x360 stretched to 984x480\)/.test(logs.filter((l) => /play: CarPlay second screen on map/.test(l)).slice(-1)[0]));
+        const sm = await ctl(sock, { cmd: 'smoothMap', on: false });
+        await sleep(400);
+        ok('control socket, Smoother map off: saved', !sm.some((l) => l.ev === 'error') && saved().smoothMap === false);
         r = await post(PORT, '/api/stop', token, {});
         n0 = starts();
         await sleep(7000);

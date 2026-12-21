@@ -203,7 +203,7 @@ page and the Info tab say what it last did (`/api/status` `perf`).
 head unit's CPU at 30 frames a second is the thing to watch (`top`: ffmpeg,
 node, cluster-render).
 
-Since 0.4.3 Cast requires cluster-render 0.9.3 (installed or updated first
+Since 0.4.3 Cast requires cluster-render 0.9.3, since 0.4.5 0.10.0 (installed or updated first
 from its own source): its recoveries (a KOMBI that fails every fetch after
 a restart, DCSM heartbeats, paced uploads) and `fresh_ms`. cluster-render
 0.9 has the cluster map give way to BMW's assisted driving view (taken out
@@ -212,6 +212,49 @@ after it goes); since 0.4.4 Cast's map layers send `yield: 0`, so the
 CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
+
+**The compact turn card** ("Directions card: the app's own / compact
+(bottom)" on the iDrive list, "Compact directions card" on the phone page;
+the app's own by default, since 0.4.5): in place of the map app's own
+directions card, waze-on-cluster's turn card (Robert Nisipeanu's, built in:
+[turncard/](turncard/README.md)), compact, on one line, at the bottom of the
+cluster map below the phone's position arrow (x 364, y 418 of the 1088x480
+map, as waze-on-cluster has it): the arrow, the distance, the road, the
+arrival time and the time left. It shows the BMW navigation's route box,
+which every CarPlay app that sends route guidance fills (Apple Maps, Google
+Maps, Waze), so it looks the same in all of them and takes less of the map.
+While it stands in, the phone is asked for the map alone (no cards of its
+own). The app's own cards stay, and the list row says why:
+
+- until the reader (`cast-turncard`, started with the CarPlay map on the
+  cluster) runs: without vsomeip 3 or the HMI's user it never does, and is
+  tried again after 15 s, doubling to 5 min;
+- while the cluster's Central display area (CAR › Settings › Displays ›
+  Instrument cluster) is Off or Assisted Driving View: BMW keeps no route
+  box for the cluster then;
+- for a route that brings no manoeuvre within 15 s (an app that sends no
+  guidance), until that route ends.
+
+Only on the cluster map, never on the HUD. `{"cmd":"cardStyle","style":"phone"|"compact"}`,
+`POST /api/card-style`; the status's `card` says the style, whether the card
+stands in, whether it shows, why not, and the navigation's state.
+
+**Smoother map** (the iDrive list and the phone page; off by default, since
+0.4.5): the CarPlay map goes to the cluster at 736x360, 3/4 of the size and
+about 56 % of the bytes, and the cluster's GPU stretches it back over the
+same 984x480: more frames through the same upload cap while the map moves,
+a little softer. The phone still draws 984x480 (the layout and the cards as
+before). The map playing starts again with it. `{"cmd":"smoothMap","on":…}`,
+`POST /api/smooth-map`.
+
+**The performance mode's map since 0.4.5** (cluster-render 0.10, required):
+the 984x480 picture centred in a 1088x480 frame (black at x 0-51 and
+1036-1087, where nothing showed before), the layer over the whole map, with
+`map_updates`: cluster-render's map path, as waze-on-cluster's map has it
+(the block dictionary for a direct 1088x480 map, exact writes trimmed to the
+bytes that changed, superseded frames never copied). `always_packed` is no
+longer sent for the map (it turns that path off); the HUD as before. With
+Smoother map the frame is 736x360, with `map_updates` but no dictionary.
 
 0.3.5's shape setting (a taller picture squeezed back) and its vignette are
 gone: on the car the squeeze looked squashed and moved nothing.

@@ -166,8 +166,22 @@ test('the Cast chain: app -> vizualyse-cast -> the deploy tool, cluster-render, 
     // the in-memory firewall rule goes with the tool
     assert.deepStrictEqual(c.deactivate, ['node', 'firewall.js', 'remove']);
     assert.ok(c.files.some((f) => f.path === 'firewall.js'), 'the hook ships');
-    // ffmpeg is fetched at build, pinned, and executable on the unit
-    assert.deepStrictEqual(c.build, ['node', 'tools/fetch_ffmpeg.js']);
+    // ffmpeg is fetched at build, pinned, and executable on the unit; since
+    // 0.4.5 the build also makes cast-turncard (turncard/build.sh, in Docker)
+    assert.deepStrictEqual(c.build, ['sh', 'tools/build.sh']);
+    const buildSh = fs.readFileSync(path.join(__dirname, '..', '..', 'native', 'vizualyse-cast', 'tools', 'build.sh'), 'utf8');
+    assert.ok(/node tools\/fetch_ffmpeg\.js/.test(buildSh) && /sh turncard\/build\.sh build/.test(buildSh), 'the build fetches ffmpeg and makes cast-turncard');
+    assert.ok(c.files.some((f) => f.path === 'cast-turncard' && f.mode === '0755' && f.from === 'build/cast-turncard'), 'the turn card source ships, executable');
+    assert.ok(c.files.some((f) => f.path === 'LICENSE-Apache-2.0.txt'), 'Roboto\'s licence (the card\'s font) ships with it');
+    // every module the tool's scripts require ships with it
+    const shipped = new Set(c.files.map((f) => f.path));
+    c.files.filter((f) => /\.js$/.test(f.path) && /^src\//.test(f.from)).forEach((f) => {
+        const text = fs.readFileSync(path.join(__dirname, '..', '..', 'native', 'vizualyse-cast', f.from), 'utf8');
+        (text.match(/require\('\.\/[^']+'\)/g) || []).forEach((r) => {
+            const mod = r.slice(11, -2);
+            assert.ok(shipped.has(mod), f.path + ' requires ' + mod + ', which the kit does not ship');
+        });
+    });
     assert.ok(c.files.some((f) => f.path === 'ffmpeg' && f.mode === '0755'));
     assert.ok(c.files.some((f) => f.path === 'ffmpeg-GPLv3.txt'), 'ffmpeg\'s licence ships with it');
     assert.ok(c.files.some((f) => f.path === 'THIRD-PARTY.md'), 'the third-party notice ships with it');

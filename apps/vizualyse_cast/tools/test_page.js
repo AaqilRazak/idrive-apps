@@ -189,10 +189,12 @@ async function main() {
     assert.strictEqual(comps['21'].name, 'castQr');
     assert(/<component id="21" type="label" widget="LT_Label_1Graphic_Scalable">/.test(XML), 'the QR is a scalable graphic label');
     const buttons = Object.keys(comps).filter((id) => comps[id].type === 'button').map((id) => comps[id].name).sort();
-    assert.deepStrictEqual(buttons, ['castCarplayCentre', 'castCarplayDirections', 'castCarplayEta', 'castCarplayHud', 'castCarplayHudAlt', 'castCarplayMap', 'castCarplayOn', 'castCarplayZoomIn', 'castCarplayZoomOut',
-        'castConsole', 'castEnable', 'castHud', 'castMap', 'castPerfMode', 'castQrToggle', 'castShowBadge', 'castStop', 'castTouch']);
+    assert.deepStrictEqual(buttons, ['castCardStyle', 'castCarplayCentre', 'castCarplayDirections', 'castCarplayEta', 'castCarplayHud', 'castCarplayHudAlt', 'castCarplayMap', 'castCarplayOn', 'castCarplayZoomIn', 'castCarplayZoomOut',
+        'castConsole', 'castEnable', 'castHud', 'castMap', 'castPerfMode', 'castQrToggle', 'castShowBadge', 'castSmoothMap', 'castStop', 'castTouch']);
     assert.strictEqual(UI.containers['1'].components['46'].name, 'castTouch');
-    console.log('ok   page: 18 buttons (Touch screen first), a QR graphic, an empty screen state, the speed in the manifest, ASCII, xml and uiDescription agree');
+    const ids = (XML.match(/<(?:component|container|layoutGroup) id="\d+"/g) || []).map((m) => m.replace(/\D/g, ''));
+    assert.strictEqual(new Set(ids).size, ids.length, 'every id on the page is its own: ' + ids.filter((x, i) => ids.indexOf(x) !== i).join(', '));
+    console.log('ok   page: 20 buttons (Touch screen first), a QR graphic, an empty screen state, the speed in the manifest, ASCII, xml and uiDescription agree');
 
     process.exit = (code) => { throw new Error('process.exit(' + code + ')'); };
     runSource();
@@ -342,6 +344,33 @@ async function main() {
     byName.castPerfMode.emit('action');
     await until('perfMode off sent', () => received.some((c) => c.cmd === 'perfMode' && c.on === false));
     console.log("ok   the car's badge and the performance mode: on the list, each shown and toggled by a press (showBadge, perfMode)");
+
+    /* Cast to cluster 0.4.5's: the directions card and Smoother map */
+    assert(byName.castCardStyle.text === 'Directions card: needs Cast to cluster 0.4.5' && byName.castCardStyle.enabled === false &&
+        byName.castSmoothMap.text === 'Smoother map: needs Cast to cluster 0.4.5' && byName.castSmoothMap.enabled === false,
+        'an older Cast to cluster: the card and Smoother map rows say they need 0.4.5 and cannot be pressed: ' + JSON.stringify([byName.castCardStyle.text, byName.castCardStyle.enabled, byName.castSmoothMap.text, byName.castSmoothMap.enabled]));
+    st = Object.assign({}, st, { card: { style: 'phone', active: false, shown: false, why: null }, smooth: { on: false } });
+    control.broadcast();
+    await until('card and smooth rows on', () => byName.castCardStyle.enabled === true && byName.castCardStyle.text === "Directions card: the app's own" &&
+        byName.castSmoothMap.enabled === true && byName.castSmoothMap.text === 'Smoother map: off');
+    await sleep(450);
+    byName.castCardStyle.emit('action');
+    await until('cardStyle compact sent', () => received.some((c) => c.cmd === 'cardStyle' && c.style === 'compact'));
+    st = Object.assign({}, st, { card: { style: 'compact', active: false, shown: false, why: 'starting the route reader' } });
+    control.broadcast();
+    await until('compact, not yet', () => byName.castCardStyle.text === "Directions card: compact - the app's own for now: starting the route reader");
+    st = Object.assign({}, st, { card: { style: 'compact', active: true, shown: true, why: null } });
+    control.broadcast();
+    await until('compact active', () => byName.castCardStyle.text === 'Directions card: compact (bottom)');
+    await sleep(450);
+    byName.castCardStyle.emit('action');
+    await until('cardStyle phone sent', () => received.some((c) => c.cmd === 'cardStyle' && c.style === 'phone'));
+    byName.castSmoothMap.emit('action');
+    await until('smoothMap on sent', () => received.some((c) => c.cmd === 'smoothMap' && c.on === true));
+    st = Object.assign({}, st, { smooth: { on: true } });
+    control.broadcast();
+    await until('smooth on text', () => byName.castSmoothMap.text === 'Smoother map: on');
+    console.log('ok   the directions card and Smoother map: on the list, each shown (with why the compact card waits) and toggled by a press (cardStyle, smoothMap)');
     st = Object.assign({}, st, { carplay: { armed: true, ready: true, mode: 'alt', switch: { installed: true, on: true, pending: null } } });
     control.broadcast();
     await until('carplay enabled', () => byName.castCarplayMap.enabled === true && byName.castCarplayHud.enabled === true);

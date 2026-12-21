@@ -22,7 +22,8 @@
  * directions, map only, directions only); the CarPlay map (CarPlay's own
  * second screen, through hook111) on the cluster or on the HUD; the car's
  * badge over the map while no route, and the experimental performance mode
- * (Cast to cluster 0.4.2's two options, on or off);
+ * (Cast to cluster 0.4.2's two options, on or off); the directions card, the
+ * map app's own or the compact one at the bottom, and Smoother map (0.4.5);
  * Play last on the cluster map / the HUD / this screen, which replay the
  * last stream the phone started (its URL stays in the tool); and the QR code
  * on the cluster on or off. The app holds the tool's control
@@ -48,7 +49,7 @@ const SCREEN_NAME = 'ST_OnlineApps_VizualyseCastScreen';
 const N = {
     status: 'castStatus', touch: 'castTouch', qr: 'castQr', link: 'castLink', hint: 'castHint', stop: 'castStop',
     map: 'castMap', hud: 'castHud', console: 'castConsole', qrToggle: 'castQrToggle', info: 'castInfo',
-    enable: 'castEnable', carplayOn: 'castCarplayOn', carplayDirections: 'castCarplayDirections', carplayEta: 'castCarplayEta', carplayZoomIn: 'castCarplayZoomIn', carplayZoomOut: 'castCarplayZoomOut', carplayCentre: 'castCarplayCentre', carplayHudAlt: 'castCarplayHudAlt', showBadge: 'castShowBadge', perfMode: 'castPerfMode', carplayMap: 'castCarplayMap', carplayHud: 'castCarplayHud',
+    enable: 'castEnable', carplayOn: 'castCarplayOn', carplayDirections: 'castCarplayDirections', carplayEta: 'castCarplayEta', carplayZoomIn: 'castCarplayZoomIn', carplayZoomOut: 'castCarplayZoomOut', carplayCentre: 'castCarplayCentre', carplayHudAlt: 'castCarplayHudAlt', showBadge: 'castShowBadge', perfMode: 'castPerfMode', cardStyle: 'castCardStyle', smoothMap: 'castSmoothMap', carplayMap: 'castCarplayMap', carplayHud: 'castCarplayHud',
 };
 const PRESS_DEDUPE_MS = 400;
 const ROW_CHARS = 90;
@@ -176,6 +177,8 @@ class CastApp extends OnlineApp {
         this._bind(N.carplayHudAlt, () => this._control.setCarplayHudAlt(!this._control.carplayHudAlt()));
         this._bind(N.showBadge, () => this._control.setShowBadge(!this._control.showBadge()));
         this._bind(N.perfMode, () => this._control.setPerfMode(!this._control.perfMode()));
+        this._bind(N.cardStyle, () => this._control.setCardStyle(this._control.cardStyle() === 'compact' ? 'phone' : 'compact'));
+        this._bind(N.smoothMap, () => this._control.setSmoothMap(!this._control.smoothMap()));
         this._bind(N.carplayMap, () => this._control.carplay('map'));
         this._bind(N.carplayHud, () => this._control.carplay('hud'));
         this._bind(N.map, () => this._control.replay('map'));
@@ -332,6 +335,11 @@ class CastApp extends OnlineApp {
         en(N.showBadge, up && c.hasBadge());
         this._write(N.perfMode, c.perfText());
         en(N.perfMode, up && c.hasPerf());
+        /* Cast to cluster 0.4.5's: the directions card and Smoother map */
+        this._write(N.cardStyle, c.cardStyleText());
+        en(N.cardStyle, up && c.hasCard());
+        this._write(N.smoothMap, c.smoothText());
+        en(N.smoothMap, up && c.hasSmooth());
         en(N.carplayMap, on && c.canCarplay());
         en(N.carplayHud, on && c.canCarplay());
         ['map', 'hud', 'console'].forEach((k) => {

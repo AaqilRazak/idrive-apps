@@ -183,6 +183,27 @@ class CastControl extends EventEmitter {
         if (!this.hasPerf()) return 'Experimental performance mode: needs Cast to cluster 0.4.2';
         return 'Experimental performance mode: ' + (this.perfMode() ? 'on' : 'off');
     }
+    /* Cast to cluster 0.4.5: the directions card (status.card: { style,
+     * active, shown, why }) and Smoother map (status.smooth: { on }) */
+    hasCard() { return !!(this.status && this.status.card); }
+    cardStyle() { return this.hasCard() ? this.status.card.style : 'phone'; }
+    setCardStyle(style) { return this._send({ cmd: 'cardStyle', style: style === 'compact' ? 'compact' : 'phone' }); }
+    cardStyleText() {
+        if (!this.status) return 'Directions card: -';
+        if (!this.hasCard()) return 'Directions card: needs Cast to cluster 0.4.5';
+        const k = this.status.card;
+        if (k.style !== 'compact') return "Directions card: the app's own";
+        if (k.active) return 'Directions card: compact (bottom)';
+        return ascii("Directions card: compact - the app's own for now" + (k.why ? ': ' + k.why : ''));
+    }
+    hasSmooth() { return !!(this.status && this.status.smooth); }
+    smoothMap() { return !!(this.hasSmooth() && this.status.smooth.on); }
+    setSmoothMap(on) { return this._send({ cmd: 'smoothMap', on: !!on }); }
+    smoothText() {
+        if (!this.status) return 'Smoother map: -';
+        if (!this.hasSmooth()) return 'Smoother map: needs Cast to cluster 0.4.5';
+        return 'Smoother map: ' + (this.smoothMap() ? 'on' : 'off');
+    }
     /* the cluster cards: { directions, eta, url, pending } */
     carplayCards() { return (this.status && this.status.carplay && this.status.carplay.cards) || null; }
     cardText(which) {

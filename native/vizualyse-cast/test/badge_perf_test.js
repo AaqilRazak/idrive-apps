@@ -46,6 +46,8 @@ function ctx() {
             video: (o) => { c.videos.push(Object.assign({}, o)); return 100 + c.videos.length; } },
         carplay: { state: () => c.hook },
         play: (o) => c.plays.push(o), carplayOpts: (out) => ({ source: 'carplay', output: out }),
+        /* the compact turn card's block sits in the same part of server.js */
+        TurnCard: class extends require('events') { running() { return false; } start() {} stop() {} }, TURNCARD: '/x', MAP_YIELD: false,
         Date: { now: () => c.now }, console: console,
     });
     vm.createContext(c);
@@ -144,8 +146,9 @@ c.settings.carplayResume = 'hud'; c.settings.perfMode = false; run(c, 'perfTick(
 ok('the mode off: nothing starts by itself', c.plays.length === 1);
 
 /* ---- what the mode asks of the renderer ---- */
-ok('the mode\'s map layer asks for fresh_ms (100 ms) and always_packed', /if \(perf\) p\.layerOpts\.fresh_ms = PERF_FRESH_MS;/.test(src) &&
-    /PERF_FRESH_MS = 100\b/.test(src) && /if \(perf && o\.h % 4 === 0\) p\.layerOpts\.always_packed = true;/.test(src));
+ok('the mode\'s layers: fresh_ms (100 ms); the map cluster-render 0.10\'s map path (map_updates, never always_packed, which turns its dictionary off); the HUD always_packed as before',
+    /if \(perf\) p\.layerOpts\.fresh_ms = PERF_FRESH_MS;/.test(src) && /PERF_FRESH_MS = 100\b/.test(src) &&
+    /if \(fr && fr\.mapUpdates\) p\.layerOpts\.map_updates = true;\s*else if \(perf && o\.h % 4 === 0\) p\.layerOpts\.always_packed = true;/.test(src));
 
 ok('the cluster map never gives way to BMW\'s assisted driving view: yield 0 on the map\'s video and QR layers, the HUD as before',
     /const MAP_YIELD = false;/.test(src) && /if \(o\.target === 'map'\) p\.layerOpts\.yield = MAP_YIELD;/.test(src) &&

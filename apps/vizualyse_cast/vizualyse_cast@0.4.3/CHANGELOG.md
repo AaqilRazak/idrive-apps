@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.3
+
+- Two rows after the experimental performance mode: "Directions card" (the
+  map app's own, or compact: waze-on-cluster's turn card at the bottom of
+  the cluster map, with why it waits when it can't stand in yet) and
+  "Smoother map" (the CarPlay map at 3/4 size, stretched back: more frames
+  while the map moves, a little softer). A press toggles each. Needs Cast to
+  cluster 0.4.5 (required): an older one shows "needs Cast to cluster 0.4.5"
+  and the rows can't be pressed.
+
 ## 0.4.2
 
 - Two rows on the list, after the HUD alternate mode: "Show the car's

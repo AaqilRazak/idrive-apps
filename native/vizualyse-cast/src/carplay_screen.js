@@ -303,10 +303,40 @@ function inputArgs(port) {
 /* ffmpeg's video output for a target: whatever size the phone sends, fitted
  * into w x h (aspect kept, padded, never squeezed), at the target's rate,
  * I420 on stdout. */
-function outputArgs(output) {
+function outputArgs(output, fr) {
     const t = TARGETS[output];
-    return ['-map', '0:v:0', '-vf', 'scale=' + t.w + ':' + t.h + ':force_original_aspect_ratio=decrease:flags=bilinear,' +
-        'pad=' + t.w + ':' + t.h + ':-1:-1,fps=' + t.fps + ',format=yuv420p', '-f', 'rawvideo', 'pipe:1'];
+    fr = fr || frameFor(output);
+    return ['-map', '0:v:0', '-vf', 'scale=' + fr.pw + ':' + fr.ph + ':force_original_aspect_ratio=decrease:flags=bilinear,' +
+        'pad=' + fr.w + ':' + fr.h + ':-1:-1,fps=' + t.fps + ',format=yuv420p', '-f', 'rawvideo', 'pipe:1'];
+}
+
+/* What goes on to cluster-render for a target (0.4.5): a frame of w x h, the
+ * phone's picture fitted into pw x ph and centred in it; rect, where the
+ * layer is drawn in the target (null: where server.js's placement() puts a
+ * frame of that shape); mapUpdates, the layer's map_updates hint.
+ *  - as before: the target's own size (the map 984x480, placed at x 52-1036);
+ *  - perf (the experimental performance mode) on the map: the 984x480 picture
+ *    centred in a 1088x480 frame (black at x 0-52 and 1036-1088, where the
+ *    layer showed nothing before), the layer over the whole target, with
+ *    map_updates: cluster-render 0.10's map path (a direct 1088x480 map's
+ *    block dictionary, exact writes trimmed to the bytes that changed), as
+ *    waze-on-cluster's map has it, and so without always_packed, which turns
+ *    that path off;
+ *  - smooth (the Smoother map option) on the map: the picture at 736x360,
+ *    3/4 of the size and about 56 % of the bytes, which the cluster's GPU
+ *    stretches back over the same 984x480 at x 52: more frames through the
+ *    same upload cap while the map moves, a little softer (with perf, also
+ *    map_updates; not the dictionary, which takes 1088x480 only).
+ * The HUD is as before in every mode. */
+const SMOOTH_MAP = { w: 736, h: 360 };
+function frameFor(output, opt) {
+    const t = TARGETS[output];
+    opt = opt || {};
+    if (output === 'map' && opt.smooth) {
+        return { w: SMOOTH_MAP.w, h: SMOOTH_MAP.h, pw: SMOOTH_MAP.w, ph: SMOOTH_MAP.h, rect: { x: 52, y: 0, w: 984, h: 480 }, mapUpdates: !!opt.perf };
+    }
+    if (output === 'map' && opt.perf) return { w: 1088, h: 480, pw: t.w, ph: t.h, rect: { x: 0, y: 0, w: 1088, h: 480 }, mapUpdates: true };
+    return { w: t.w, h: t.h, pw: t.w, ph: t.h, rect: null, mapUpdates: false };
 }
 
 /* The experimental performance mode's video output (server.js "Experimental
@@ -321,10 +351,10 @@ function outputArgs(output) {
  *    row as its U half and its V half: extractplanes, hstack, vstack, one
  *    gray picture of w x 1.5h), byte for byte what server.js atlas() makes
  *    from I420 (test/carplay_test.js), so the tool copies no rows. */
-function perfOutputArgs(output) {
-    const t = TARGETS[output];
-    return ['-filter_complex', '[0:v:0]scale=' + t.w + ':' + t.h + ':force_original_aspect_ratio=decrease:flags=bilinear,' +
-        'pad=' + t.w + ':' + t.h + ':-1:-1,format=yuv420p,extractplanes=y+u+v[y][u][v];[u][v]hstack=inputs=2[uv];' +
+function perfOutputArgs(output, fr) {
+    fr = fr || frameFor(output);
+    return ['-filter_complex', '[0:v:0]scale=' + fr.pw + ':' + fr.ph + ':force_original_aspect_ratio=decrease:flags=bilinear,' +
+        'pad=' + fr.w + ':' + fr.h + ':-1:-1,format=yuv420p,extractplanes=y+u+v[y][u][v];[u][v]hstack=inputs=2[uv];' +
         '[y][uv]vstack=inputs=2,format=gray[cast]', '-map', '[cast]', '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'];
 }
 /* The layer's rate in that mode: the map at the phone's own 30 (cluster-render's
@@ -360,4 +390,4 @@ function switchState(o) {
     return { installed: true, on: saved === 'alt', saved: saved, pending: pending };
 }
 
-module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, outputArgs, perfOutputArgs, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };
+module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, outputArgs, perfOutputArgs, frameFor, SMOOTH_MAP, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };

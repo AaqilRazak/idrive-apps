@@ -3,6 +3,10 @@
 A version is frozen once a newer one exists. A component moves to a new
 one with `node platform/platform.js use tool/cluster_render_client <version>`.
 
+## 1.3.0
+
+- (what changed, and which components it affects)
+
 ## 1.2.0
 
 - (what changed, and which components it affects)
@@ -35,3 +39,10 @@ A video layer takes `fresh_ms` (cluster-render 0.9, PROTOCOL.md: when the
 target is written again after it was not, a frame from before waits up to
 that long for a newer one), and `freshMs` says whether the service's hello
 offered it. A service without it ignores the field.
+
+## 1.3.0
+
+A video layer takes `map_updates` (cluster-render 0.9.7 and later,
+PROTOCOL.md: the map hint, sparse updates and paced refinement, and on a
+1088x480 map without `always_packed` the block dictionary), sent as 0 / 1. A
+service without it ignores it.

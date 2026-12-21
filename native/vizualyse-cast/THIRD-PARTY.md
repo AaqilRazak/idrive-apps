@@ -56,3 +56,14 @@ maintainer of this repository (https://github.com/Vizualyse).
 - `qrcode.js`: Kazuhiko Arase's QR Code Generator, MIT.
 
 Everything else in this tool is GPL-3.0-or-later (`LICENSE`).
+
+## cast-turncard (GPL-3.0-or-later, Apache-2.0)
+
+The kit ships `cast-turncard`, built from `turncard/` (its README): Robert
+Nisipeanu's waze-on-cluster route box reader and turn card from
+[idrive-apps](https://github.com/robertnisipeanu/idrive-apps) (GPL-3.0-or-later),
+with the Roboto font pre-rendered in it (Copyright 2011 Google Inc., Apache
+License 2.0: `LICENSE-Apache-2.0.txt`, shipped next to it). It was compiled
+against vsomeip's interface headers (COVESA, MPL-2.0) and loads the unit's
+own `libvsomeip3.so.3` at run time; no vsomeip code ships in the kit.
+
