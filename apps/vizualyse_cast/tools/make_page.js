@@ -25,7 +25,6 @@ const C = [
     [47, 'button', 'LT_Button_1Row', 'castShowBadge', 3, "Show the car's badge: off"],
     [48, 'button', 'LT_Button_1Row', 'castPerfMode', 3, 'Experimental performance mode: off'],
     [52, 'button', 'LT_Button_1Row', 'castCardStyle', 3, "Directions card: the app's own"],
-    [53, 'button', 'LT_Button_1Row', 'castSmoothMap', 3, 'Smoother map: off'],
     [36, 'button', 'LT_Button_1Row', 'castCarplayMap', 3, 'CarPlay map on the cluster'],
     [37, 'button', 'LT_Button_1Row', 'castCarplayHud', 3, 'CarPlay map on the HUD'],
     [31, 'button', 'LT_Button_1Row', 'castMap', 3, 'Play last on the cluster map'],

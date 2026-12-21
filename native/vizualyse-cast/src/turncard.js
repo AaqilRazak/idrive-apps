@@ -48,7 +48,7 @@ class TurnCard extends EventEmitter {
         try {
             proc = spawn(this.bin, args || ['--compact'], { stdio: ['pipe', 'pipe', 'pipe'] });
         } catch (e) {
-            this._down('cannot start ' + this.bin + ': ' + e.message);
+            this._down('cannot start (' + (e.code || e.message) + ')');
             return;
         }
         this.proc = proc;
@@ -62,7 +62,7 @@ class TurnCard extends EventEmitter {
             if (proc.pid === undefined) {
                 this.proc = null;
                 this.ready = false;
-                this._down('cannot start ' + this.bin + ': ' + e.message);
+                this._down('cannot start (' + (e.code || e.message) + ')');
             }
         });
         proc.on('exit', (code, sig) => {

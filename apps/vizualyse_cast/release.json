@@ -1,6 +1,6 @@
 {
   "build": "node tools/build.js",
-  "requires": { "vizualyse-cast": "0.4.5" },
+  "requires": { "vizualyse-cast": "0.4.6" },
   "uninstallable": true,
   "mguHmi": ["ID7"],
   "platform": {

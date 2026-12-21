@@ -84,7 +84,6 @@
   <div class="small" id="badgeSlot"></div>
   <div class="row"><span>Experimental performance mode <span class="small" id="perfNote"></span></span><input id="perfMode" type="checkbox"></div>
   <div class="row"><span>Compact directions card <span class="small" id="cardNote">(at the bottom, in place of the app's own)</span></span><input id="cardCompact" type="checkbox"></div>
-  <div class="row"><span>Smoother map <span class="small">(3/4 size, stretched back: more frames, a little softer)</span></span><input id="smoothMap" type="checkbox"></div>
   <div class="small">The badge over the map while no route; during a route the map (and its directions card) over it, never BMW's turn box. The performance mode: the CarPlay picture with every frame, and started again by itself (after a car start, a stall, or the cluster's own map taking it back).</div>
 </div>
 
@@ -177,11 +176,10 @@
     $('badgeNote').textContent = bg.show ? '(' + (bg.shown ? 'shown' : 'map over it') + (bg.why ? ': ' + bg.why : '') + ')' : '';
     $('badgeSlot').textContent = bg.slot ? 'Badge slot: ' + bg.slot.replace(/\n/g, ' · ') : '';
     if (document.activeElement !== $('perfMode')) $('perfMode').checked = !!pf.on;
-    var cd2 = s.card || {}, sm = s.smooth || {};
+    var cd2 = s.card || {};
     if (document.activeElement !== $('cardCompact')) $('cardCompact').checked = cd2.style === 'compact';
     $('cardNote').textContent = cd2.style !== 'compact' ? "(at the bottom, in place of the app's own)" :
       cd2.active ? '(showing)' : "(the app's own for now" + (cd2.why ? ': ' + cd2.why : '') + ')';
-    if (document.activeElement !== $('smoothMap')) $('smoothMap').checked = !!sm.on;
     $('perfNote').textContent = pf.on ? '(' + (pf.packed ? 'packed upload' : 'exact upload') + (pf.note ? '; ' + pf.note : '') + ')' : '';
     $('sub').textContent = 'Uplink ' + s.uplink + ' · renderer ' + s.render;
     $('dot').className = 'dot ' + s.state;
@@ -258,13 +256,6 @@
     var box = this;
     box.disabled = true;
     api('/api/card-style', { style: box.checked ? 'compact' : 'phone' })
-      .then(show).catch(function (e) { $('err').textContent = e.message; box.checked = !box.checked; })
-      .then(function () { box.disabled = false; });
-  };
-  $('smoothMap').onchange = function () {
-    var box = this;
-    box.disabled = true;
-    api('/api/smooth-map', { on: box.checked })
       .then(show).catch(function (e) { $('err').textContent = e.message; box.checked = !box.checked; })
       .then(function () { box.disabled = false; });
   };

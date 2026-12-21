@@ -154,8 +154,8 @@ ok('the cluster map never gives way to BMW\'s assisted driving view: yield 0 on 
     /const MAP_YIELD = false;/.test(src) && /if \(o\.target === 'map'\) p\.layerOpts\.yield = MAP_YIELD;/.test(src) &&
     /qrLayer = cr\.image\(\{ target: 'map',[^}]*yield: MAP_YIELD/.test(src));
 const sa = require(path.join(__dirname, '..', 'src', 'carplay_screen.js')).safeAreaFor('map');
-ok('the directions card below the car\'s badge: the safe area from y 72 (the badge to ~64), its bottom at 452 as before',
-    sa && sa.y === 72 && sa.y + sa.h === 452 && sa.w === 340 && sa.x === 322);
+ok('the app\'s own directions card at the very top again (0.4.6): the safe area 340x435 from y 20, as before 0.4.4',
+    sa && sa.y === 20 && sa.h === 435 && sa.w === 340 && sa.x === 322);
 
 console.log(failed ? failed + ' FAILED' : 'all badge and performance mode tests passed');
 process.exit(failed ? 1 : 0);

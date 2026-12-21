@@ -83,15 +83,15 @@ const TARGETS = {
      * the outer ~130 px each side of the 1088 target, so the phone draws 984x480,
      * placed at x 52-1036 (widened from 864 on request, 24, 12 and 24 px each side,
      * into the fade): its edges fade out (only the vignette's rounded top corners
-     * cut). Safe area 340x380 at y 72, centred (0.4.4): the directions card
-     * at its top edge, below the car's model badge, which the cluster draws
-     * over the top of the map area to y ~64 (the slot over it, "The car's
-     * badge"; y 72 as waze-on-cluster's PATCH.md "Safe area"); the car below
-     * the card, the time / distance card at its bottom (ends ~y 452, as
-     * 0.3.x-0.4.3's 340x435 at y 20 did: the owner's pick after y 110 h 330,
-     * h 440 and h 455, where the card touched the bottom). */
+     * cut). Safe area 340x435 at y 20, centred: on the car (2026-11-04) the
+     * directions card at the top edge, the car below it, the time / distance
+     * card at the bottom (ends ~y 452); the owner's pick after y 110 h 330,
+     * h 440 and h 455 (the card touched the bottom). 0.4.4-0.4.5 started it at
+     * y 72, below the car's model badge; 0.4.6 is back at y 20: the app's
+     * own card at the very top shows more of the map (its size is the same
+     * wherever it sits), and the compact turn card has the bottom. */
     map: { display: { w: 984, h: 480, fps: 30 }, w: 984, h: 480, fps: 20, xband: [52 / 1088, 1036 / 1088],
-        safe: { w: 340, h: 380, y: 72 } },
+        safe: { w: 340, h: 435, y: 20 } },
     hud: { like: 'map', w: 528, h: 192, fps: 15,
         alt: { display: { w: 1056, h: 384, fps: 30 } } },
 };
@@ -322,19 +322,10 @@ function outputArgs(output, fr) {
  *    block dictionary, exact writes trimmed to the bytes that changed), as
  *    waze-on-cluster's map has it, and so without always_packed, which turns
  *    that path off;
- *  - smooth (the Smoother map option) on the map: the picture at 736x360,
- *    3/4 of the size and about 56 % of the bytes, which the cluster's GPU
- *    stretches back over the same 984x480 at x 52: more frames through the
- *    same upload cap while the map moves, a little softer (with perf, also
- *    map_updates; not the dictionary, which takes 1088x480 only).
  * The HUD is as before in every mode. */
-const SMOOTH_MAP = { w: 736, h: 360 };
 function frameFor(output, opt) {
     const t = TARGETS[output];
     opt = opt || {};
-    if (output === 'map' && opt.smooth) {
-        return { w: SMOOTH_MAP.w, h: SMOOTH_MAP.h, pw: SMOOTH_MAP.w, ph: SMOOTH_MAP.h, rect: { x: 52, y: 0, w: 984, h: 480 }, mapUpdates: !!opt.perf };
-    }
     if (output === 'map' && opt.perf) return { w: 1088, h: 480, pw: t.w, ph: t.h, rect: { x: 0, y: 0, w: 1088, h: 480 }, mapUpdates: true };
     return { w: t.w, h: t.h, pw: t.w, ph: t.h, rect: null, mapUpdates: false };
 }
@@ -390,4 +381,4 @@ function switchState(o) {
     return { installed: true, on: saved === 'alt', saved: saved, pending: pending };
 }
 
-module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, outputArgs, perfOutputArgs, frameFor, SMOOTH_MAP, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };
+module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, outputArgs, perfOutputArgs, frameFor, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };

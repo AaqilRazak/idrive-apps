@@ -115,7 +115,7 @@ function unit() {
     s = cp.state(fakeRun({ armed: true, mode: 'alt', port: 6222 }));
     ok('the sink port from its env file', s.port === 6222);
 
-    const run = fakeRun({ armed: true, mode: 'alt', status: { display: '984x480@30', safearea: '322,72,340,380' } });
+    const run = fakeRun({ armed: true, mode: 'alt', status: { display: '984x480@30', safearea: '322,20,340,435' } });
     let d = cp.wantDisplay('map', run);
     ok('map: asks for 984x480@30, already what the phone has', d.wanted === '984x480@30' && !d.pending && fs.readFileSync(path.join(run, 'display'), 'utf8') === '984x480@30\n');
     const map = cp.TARGETS.map;
@@ -143,19 +143,19 @@ function unit() {
 
     /* centring: the safe area */
     const sa = cp.safeAreaFor('map');
-    ok('safe area, map: 340x380 at y 72 (below the car\'s badge, the bottom at 452 as before), centred across 984 (x 322); the HUD the same by default, none in its alternate mode',
-        cp.safeText(sa) === '322,72,340,380' && sa.x + sa.w / 2 === 984 / 2 && cp.safeText(cp.safeAreaFor('hud')) === '322,72,340,380' && cp.safeAreaFor('hud', true) === null);
+    ok('safe area, map: 340x435 at y 20 (the app\'s own card at the very top, as before 0.4.4), centred across 984 (x 322); the HUD the same by default, none in its alternate mode',
+        cp.safeText(sa) === '322,20,340,435' && sa.x + sa.w / 2 === 984 / 2 && cp.safeText(cp.safeAreaFor('hud')) === '322,20,340,435' && cp.safeAreaFor('hud', true) === null);
     const crun = fakeRun({ armed: true, mode: 'alt', status: { display: '984x480@30', safearea: 'none' } });
     let cd = cp.wantDisplay('map', crun, true);
     ok('centre on: the safe area written for hook111, pending (the phone was offered none)',
-        cd.safearea === '322,72,340,380' && cd.pending && fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,72,340,380\n' &&
-        cp.state(crun).safeWanted === '322,72,340,380');
-    fs.writeFileSync(path.join(crun, 'log', 'status'), 'display=984x480@30\nsafearea=322,72,340,380\nb_size=984x480\n');
+        cd.safearea === '322,20,340,435' && cd.pending && fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,20,340,435\n' &&
+        cp.state(crun).safeWanted === '322,20,340,435');
+    fs.writeFileSync(path.join(crun, 'log', 'status'), 'display=984x480@30\nsafearea=322,20,340,435\nb_size=984x480\n');
     cd = cp.wantDisplay('map', crun, true);
     ok('centre on, already offered: not pending; the real size from the stream', !cd.pending && cp.state(crun).size === '984x480');
     cd = cp.wantDisplay('hud', crun, true);
-    ok('centre on, the HUD by default: the cluster\'s size and safe area', cd.wanted === '984x480@30' && cd.safearea === '322,72,340,380' &&
-        fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,72,340,380\n');
+    ok('centre on, the HUD by default: the cluster\'s size and safe area', cd.wanted === '984x480@30' && cd.safearea === '322,20,340,435' &&
+        fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,20,340,435\n');
     cd = cp.wantDisplay('hud', crun, true, true);
     ok('centre on, the HUD in its alternate mode: 1056x384, no safe area (the file removed)', cd.wanted === '1056x384@30' && cd.safearea === null &&
         !fs.existsSync(path.join(crun, 'safearea')));
@@ -163,8 +163,8 @@ function unit() {
     ok('centre on: view area 0 (centred) written for hook111', cd.viewarea === 0 && fs.readFileSync(path.join(crun, 'viewarea'), 'utf8') === '0\n');
     cd = cp.wantDisplay('map', crun, false);
     ok('centre off: view area 1 (Maps\' own layout), the safe area still offered (the switch is live, no reconnect)',
-        cd.viewarea === 1 && fs.readFileSync(path.join(crun, 'viewarea'), 'utf8') === '1\n' && cd.safearea === '322,72,340,380' &&
-        fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,72,340,380\n');
+        cd.viewarea === 1 && fs.readFileSync(path.join(crun, 'viewarea'), 'utf8') === '1\n' && cd.safearea === '322,20,340,435' &&
+        fs.readFileSync(path.join(crun, 'safearea'), 'utf8') === '322,20,340,435\n');
 
     /* the cluster scene: the cards, as found on the car */
     const U = 'maps:/car/instrumentcluster';
@@ -344,23 +344,15 @@ async function streams(cp) {
         m.pictures + ' preview pictures, ffmpeg clean', m.same && m.frames === m.all && m.pictures >= 8 && m.code === 0 && !m.err);
     m = await perfMode(cp, 'hud', hudSize, 46215);
     ok('performance mode, hud (1056x384 fitted): every decoded frame (' + m.frames + ' of ' + m.all + '), each the atlas byte for byte', m.same && m.frames === m.all && m.code === 0 && !m.err);
-    /* 0.4.5: the map in a 1088x480 frame for cluster-render 0.10's map path,
-     * and Smoother map's 736x360 */
+    /* 0.4.5: the map in a 1088x480 frame for cluster-render 0.10's map path */
     const pf = cp.frameFor('map', { perf: true });
     m = await perfMode(cp, 'map', makeStream(984, 480, 2, 'color=c=white'), 46216, pf);
     ok('performance mode, map (0.4.5): the 984x480 picture centred in a 1088x480 frame (black at x 0-51 and 1036-1087, the picture x 52-1035), every decoded frame, the atlas byte for byte, the layer over the whole target with map_updates',
         m.same && m.frames === m.all && m.code === 0 && !m.err && m.y(10, 240) === 16 && m.y(51, 240) === 16 && m.y(52, 240) > 200 &&
         m.y(1035, 240) > 200 && m.y(1036, 240) === 16 && m.y(1080, 240) === 16 &&
         pf.w === 1088 && pf.h === 480 && pf.rect.x === 0 && pf.rect.w === 1088 && pf.mapUpdates === true);
-    const sf = cp.frameFor('map', { smooth: true }), spf = cp.frameFor('map', { smooth: true, perf: true });
-    m = await perfMode(cp, 'map', cluster, 46217, spf);
-    ok('Smoother map: 736x360 frames (' + Math.round(736 * 360 / (984 * 480) * 100) + ' % of the bytes), stretched back over 984x480 at x 52; the atlas byte for byte; map_updates only with the performance mode',
-        m.same && m.frames === m.all && m.code === 0 && !m.err && sf.w === 736 && sf.h === 360 && sf.rect.x === 52 && sf.rect.w === 984 && sf.rect.h === 480 &&
-        sf.mapUpdates === false && spf.mapUpdates === true);
-    r = await throughFfmpeg(cp, 'map', cluster, 46218, undefined, sf);
-    ok('Smoother map without the performance mode: whole 736x360 frames (' + r.frames + '), ffmpeg clean', r.whole && r.frames >= 30 && r.code === 0 && !r.err);
-    const hf = cp.frameFor('hud', { perf: true, smooth: true }), df = cp.frameFor('map');
-    ok('the HUD and the plain map as before (no Smoother, no 1088 frame, no map_updates)', hf.w === 528 && hf.h === 192 && !hf.rect && !hf.mapUpdates &&
+    const hf = cp.frameFor('hud', { perf: true }), df = cp.frameFor('map');
+    ok('the HUD and the plain map as before (no 1088 frame, no map_updates)', hf.w === 528 && hf.h === 192 && !hf.rect && !hf.mapUpdates &&
         df.w === 984 && df.h === 480 && !df.rect && !df.mapUpdates && cp.outputArgs('map').join(' ') === cp.outputArgs('map', df).join(' '));
     const pargs = cp.perfOutputArgs('map').join(' ');
     ok('performance mode: no fps filter, every frame once, the layer at the phone\'s 30 on the map and 15 on the HUD',
@@ -445,7 +437,7 @@ async function server(cluster) {
         st = r.code === 200 && JSON.parse(r.body);
         ok('play the second screen in mode alt: playing on the cluster map', st && st.state === 'playing' && st.output === 'map' && st.source === 'carplay');
         ok('it asked hook111 for the cluster size and, centring by default, its safe area',
-            fs.readFileSync(path.join(run, 'display'), 'utf8').trim() === '984x480@30' && fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,72,340,380');
+            fs.readFileSync(path.join(run, 'display'), 'utf8').trim() === '984x480@30' && fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,20,340,435');
         const s = await connectWhenListening(6111, 50);
         s.end(fs.readFileSync(cluster));
         let frames = 0;
@@ -461,7 +453,7 @@ async function server(cluster) {
         /* centring: the switch, while the second screen plays (no restart: the phone takes it when it reconnects) */
         const starts = () => logs.filter((l) => /play: CarPlay second screen on map/.test(l)).length;
         st = JSON.parse((await get(PORT, '/api/status', token)).body);
-        ok('status: centring on by default, the map\'s safe area', st.carplay.centre && st.carplay.centre.on === true && st.carplay.centre.safearea === '322,72,340,380');
+        ok('status: centring on by default, the map\'s safe area', st.carplay.centre && st.carplay.centre.on === true && st.carplay.centre.safearea === '322,20,340,435');
         const n0 = starts();
         const cc = await ctl(sock, { cmd: 'carplayCentre', on: false });
         await sleep(300);
@@ -469,7 +461,7 @@ async function server(cluster) {
         const saved = JSON.parse(fs.readFileSync(path.join(state, 'settings.json'), 'utf8'));
         ok('control socket, carplayCentre off: view area 1 written (live), the safe area kept, saved, the stream not restarted',
             !cc.some((l) => l.ev === 'error') && fs.readFileSync(path.join(run, 'viewarea'), 'utf8').trim() === '1' &&
-            fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,72,340,380' && st.carplay.centre.on === false &&
+            fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,20,340,435' && st.carplay.centre.on === false &&
             saved.carplayCentre === false && starts() === n0);
         ok('... and the scene for Maps\' own layout: both cards (wide)', fs.readFileSync(path.join(run, 'url'), 'utf8').trim() === 'maps:/car/instrumentcluster?showETA=yes');
         ok('0.3.5\'s shape and vignette settings dropped from the settings file', !('carplayShape' in saved) && !('carplayVignette' in saved));
@@ -508,7 +500,7 @@ async function server(cluster) {
         st = JSON.parse((await get(PORT, '/api/status', token)).body);
         ok('control socket, carplay hud: playing on the HUD, by default the cluster\'s picture (984x480, its safe area)', c1.length >= 1 && st.output === 'hud' &&
             st.state === 'playing' && fs.readFileSync(path.join(run, 'display'), 'utf8').trim() === '984x480@30' &&
-            fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,72,340,380' && st.carplay.hudAlt === false);
+            fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,20,340,435' && st.carplay.hudAlt === false);
         const ha = await ctl(sock, { cmd: 'carplayHudAlt', on: true });
         await sleep(300);
         st = JSON.parse((await get(PORT, '/api/status', token)).body);
@@ -518,7 +510,7 @@ async function server(cluster) {
         ok('... with the time / distance card only, bottom right (map only + the card)', fs.readFileSync(path.join(run, 'url'), 'utf8').trim() === 'maps:/car/instrumentcluster/map?showETA=yes');
         r = await post(PORT, '/api/carplay-hud-alt', token, { on: false });
         ok('the phone page turns the HUD\'s alternate mode off: the cluster\'s picture again', r.code === 200 && JSON.parse(r.body).carplay.hudAlt === false &&
-            fs.readFileSync(path.join(run, 'display'), 'utf8').trim() === '984x480@30' && fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,72,340,380');
+            fs.readFileSync(path.join(run, 'display'), 'utf8').trim() === '984x480@30' && fs.readFileSync(path.join(run, 'safearea'), 'utf8').trim() === '322,20,340,435');
         r = await post(PORT, '/api/stop', token, {});
         await sleep(1500);
         st = JSON.parse((await get(PORT, '/api/status', token)).body);
@@ -612,17 +604,8 @@ async function perfServer(cluster) {
         ok('control socket, the app\'s own card again: the phone\'s cards back, the compact card gone', !cs.some((l) => l.ev === 'error') && back &&
             st.card.active === false && st.card.shown === false && saved().cardStyle === 'phone');
 
-        /* 0.4.5: Smoother map */
-        n0 = starts();
         r = await post(PORT, '/api/smooth-map', token, { on: true });
-        n1 = n0;
-        for (let i = 0; i < 30 && n1 === n0; i++) { await sleep(100); n1 = starts(); }
-        ok('the phone page turns Smoother map on: saved, the CarPlay map started again at 736x360 stretched back', r.code === 200 && saved().smoothMap === true &&
-            JSON.parse(r.body).smooth.on === true && n1 === n0 + 1 &&
-            /Smoother map \(736x360 stretched to 984x480\)/.test(logs.filter((l) => /play: CarPlay second screen on map/.test(l)).slice(-1)[0]));
-        const sm = await ctl(sock, { cmd: 'smoothMap', on: false });
-        await sleep(400);
-        ok('control socket, Smoother map off: saved', !sm.some((l) => l.ev === 'error') && saved().smoothMap === false);
+        ok('0.4.5\'s Smoother map is gone: its endpoint answers not found', r.code === 404 && !('smoothMap' in saved()));
         r = await post(PORT, '/api/stop', token, {});
         n0 = starts();
         await sleep(7000);

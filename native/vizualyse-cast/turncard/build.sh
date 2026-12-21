@@ -23,9 +23,15 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
         -Iwoc -isystem include/vsomeip/interface -pthread \
         main.cpp woc/guidance_link.cpp woc/guidance_hook.cpp woc/route_box.cpp woc/turn_card.cpp \
         woc/card_font.cpp woc/card_font_data.cpp woc/card_pack.cpp woc/log.cpp \
-        -Wl,--dynamic-linker=/lib64/ld-linux-x86-64.so.2 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=sha1 \
+        -Wl,--dynamic-linker=/lib/ld-linux-x86-64.so.2 -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=sha1 \
         -ldl -o /out/cast-turncard.tmp
     strip /out/cast-turncard.tmp
+    # the head unit loader is /lib/ld-linux-x86-64.so.2: it has no /lib64
+    # (knowledge/head-unit.md), and a binary asking for /lib64 does not start
+    interp=$(readelf -l /out/cast-turncard.tmp | sed -n "s/.*Requesting program interpreter: \(.*\)]/\1/p")
+    if [ "$interp" != "/lib/ld-linux-x86-64.so.2" ]; then
+        echo "cast-turncard asks for the loader $interp, not /lib/ld-linux-x86-64.so.2" >&2; exit 1
+    fi
     # nothing but the C and C++ runtimes: never libvsomeip3 (loaded at run time)
     needed=$(readelf -d /out/cast-turncard.tmp | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | sort | tr "\n" " ")
     for lib in $needed; do
@@ -39,5 +45,5 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
         echo "cast-turncard needs a newer glibc or libstdc++ than the unit has" >&2; exit 1
     fi
     mv /out/cast-turncard.tmp /out/cast-turncard
-    echo "cast-turncard: $(stat -c %s /out/cast-turncard) bytes, needs: $needed"
+    echo "cast-turncard: $(stat -c %s /out/cast-turncard) bytes, loader $interp, needs: $needed"
 '

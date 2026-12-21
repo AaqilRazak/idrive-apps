@@ -80,7 +80,7 @@ ffmpeg listens again.
 
 | Output | The phone draws | Sent to cluster-render |
 |---|---|---|
-| Cluster map | 984x480, placed at x 52-1036 of the 1088x480 `map` target (calibrated on the car: the cluster's soft vignette hides the outer ~130 px each side; the map reaches 60 px into it for a wider picture). Safe area 340x380 at 322,72 when centring (below the car's badge; 340x435 at 322,20 before 0.4.4) | as drawn, 984x480 at up to 20 fps (cluster-render's governor keeps the link within its cap) |
+| Cluster map | 984x480, placed at x 52-1036 of the 1088x480 `map` target (calibrated on the car: the cluster's soft vignette hides the outer ~130 px each side; the map reaches 60 px into it for a wider picture). Safe area 340x435 at 322,20 when centring (at the very top; 0.4.4-0.4.5 had 340x380 at 322,72, below the car's badge) | as drawn, 984x480 at up to 20 fps (cluster-render's governor keeps the link within its cap) |
 | HUD | by default the cluster map's picture (984x480, its safe area); in the HUD's alternate mode 1056x384, the band's own shape, no safe area | 528x192 at 15 fps, fitted (black either side by default), in the band (17-83 % of the width, 25-65 % of the height) |
 
 **The switch** (the iDrive page and the phone page, "CarPlay second screen:
@@ -128,12 +128,12 @@ request in `/run/hook111/zoom` that hook111 sends as `changeMapZoomLevel`.
 
 **Centring** ("CarPlay: centre the map" on the iDrive page, "Centre the map"
 on the phone page; on by default): the tool writes the target's safe area to
-`/run/hook111/safearea` (`x,y,w,h`; the map's 340x380 at y 72, below the car's badge, centred across
+`/run/hook111/safearea` (`x,y,w,h`; the map's 340x435 at y 20, centred across
 its width; the HUD uses the map's) with the size when it plays, and the view
 area to `/run/hook111/viewarea`: 0 centred, 1 Maps' own layout. hook111 0.1.5
 offers both view areas and switches between them at once (`updateViewArea`).
 On the car the directions card follows the area's top edge and the time /
-distance card its bottom; 340x435 at y 20 was the owner's pick until 0.4.4 moved the top to y 72, under the model badge the cluster draws over the top of the map area (to y ~64), so the directions card is never under it. hook111 (0.1.4) puts it into `/info` as `viewAreas` and
+distance card its bottom; 340x435 at y 20 is the owner's pick. 0.4.4-0.4.5 moved the top to y 72, under the model badge; 0.4.6 is back at y 20: with the app's own card at the very top more of the map shows (the card is the same size wherever it sits), and the compact turn card has the bottom. hook111 (0.1.4) puts it into `/info` as `viewAreas` and
 answers `viewAreas` at SETUP; the phone centres its view on it from its next
 connection. On the car (2026-11-04, Google Maps): the car centred, the
 directions card above it. Without a safe area Google Maps puts the car low
@@ -213,6 +213,12 @@ CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
 
+**0.4.6:** the compact turn card's reader starts on the car (0.4.5's
+`cast-turncard` asked for the loader at `/lib64/...`, which the head unit
+does not have, so it never started and the app's own card stayed); its
+reasons are short enough for the iDrive row; Smoother map is removed; the
+app's own card is back at the very top.
+
 **The compact turn card** ("Directions card: the app's own / compact
 (bottom)" on the iDrive list, "Compact directions card" on the phone page;
 the app's own by default, since 0.4.5): in place of the map app's own
@@ -239,22 +245,13 @@ Only on the cluster map, never on the HUD. `{"cmd":"cardStyle","style":"phone"|"
 `POST /api/card-style`; the status's `card` says the style, whether the card
 stands in, whether it shows, why not, and the navigation's state.
 
-**Smoother map** (the iDrive list and the phone page; off by default, since
-0.4.5): the CarPlay map goes to the cluster at 736x360, 3/4 of the size and
-about 56 % of the bytes, and the cluster's GPU stretches it back over the
-same 984x480: more frames through the same upload cap while the map moves,
-a little softer. The phone still draws 984x480 (the layout and the cards as
-before). The map playing starts again with it. `{"cmd":"smoothMap","on":…}`,
-`POST /api/smooth-map`.
-
 **The performance mode's map since 0.4.5** (cluster-render 0.10, required):
 the 984x480 picture centred in a 1088x480 frame (black at x 0-51 and
 1036-1087, where nothing showed before), the layer over the whole map, with
 `map_updates`: cluster-render's map path, as waze-on-cluster's map has it
 (the block dictionary for a direct 1088x480 map, exact writes trimmed to the
 bytes that changed, superseded frames never copied). `always_packed` is no
-longer sent for the map (it turns that path off); the HUD as before. With
-Smoother map the frame is 736x360, with `map_updates` but no dictionary.
+longer sent for the map (it turns that path off); the HUD as before.
 
 0.3.5's shape setting (a taller picture squeezed back) and its vignette are
 gone: on the car the squeeze looked squashed and moved nothing.

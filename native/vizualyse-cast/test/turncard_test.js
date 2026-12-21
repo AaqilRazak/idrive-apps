@@ -113,7 +113,7 @@ function server() {
     c = ctx();
     run(c, 'syncTurnCard()');
     ok('compact, the CarPlay map on the cluster: the reader starts; the phone\'s cards until it is ready',
-        run(c, 'tc.link.starts') === 1 && run(c, 'tc.effective') === false && /starting the route reader/.test(run(c, 'cardBlocked(Date.now())')) &&
+        run(c, 'tc.link.starts') === 1 && run(c, 'tc.effective') === false && /starting the reader/.test(run(c, 'cardBlocked(Date.now())')) &&
         run(c, 'sceneOpts("map").directions') === true);
     run(c, 'tc.link.ready = true; tc.link.emit("ready"); tc.link.emit("state", { guiding: 0, provider: 0, navView: 2 })');
     ok('ready, Map view: the compact card stands in, the phone asked for the map alone (both its cards off)',
@@ -132,9 +132,9 @@ function server() {
 
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })');
     ok('the cluster\'s view Assisted Driving View: the phone\'s own cards again, and why',
-        run(c, 'tc.effective') === false && /Assisted Driving View/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'sceneOpts("map").directions') === true);
+        run(c, 'tc.effective') === false && /Assisted Driving/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'sceneOpts("map").directions') === true);
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })');
-    ok('... Off: the same', run(c, 'tc.effective') === false && /is Off/.test(run(c, 'cardBlocked(Date.now())')));
+    ok('... Off: the same', run(c, 'tc.effective') === false && /view Off/.test(run(c, 'cardBlocked(Date.now())')));
 
     /* a route that brings no manoeuvre */
     c = ctx();
@@ -143,7 +143,7 @@ function server() {
     c.now = 24000; run(c, 'syncTurnCard()');
     ok('a route, no manoeuvre for 14 s: the compact card still stands in', run(c, 'tc.effective') === true);
     c.now = 25100; run(c, 'syncTurnCard()');
-    ok('... 15 s: the phone\'s own cards for this route, and why', run(c, 'tc.effective') === false && /no manoeuvre/.test(run(c, 'cardBlocked(Date.now())')));
+    ok('... 15 s: the phone\'s own cards for this route, and why', run(c, 'tc.effective') === false && /no turns from this route/.test(run(c, 'cardBlocked(Date.now())')));
     run(c, 'tc.link.emit("state", { guiding: 0, provider: 1, navView: 2 })');
     ok('... the route over: the compact card again', run(c, 'tc.effective') === true);
     c.now = 30000; run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2 })');
@@ -155,7 +155,7 @@ function server() {
     c = ctx();
     run(c, 'syncTurnCard(); tc.link.proc = false; tc.link.emit("down", "libvsomeip3.so.3 not loaded", false)');
     ok('the reader fails: the phone\'s own cards, why, tried again in 15 s', run(c, 'tc.effective') === false &&
-        /libvsomeip3/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'tc.retryAt') === 1000 + 15000 && run(c, 'tc.link.starts') === 1);
+        /^reader: libvsomeip3/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'tc.retryAt') === 1000 + 15000 && run(c, 'tc.link.starts') === 1);
     c.now = 15999; run(c, 'syncTurnCard()');
     ok('... not before', run(c, 'tc.link.starts') === 1);
     c.now = 16000; run(c, 'syncTurnCard()');
@@ -191,8 +191,22 @@ function server() {
         run(c, 'setCardStyle("big")') !== null);
 }
 
+function reasonsFit() {
+    /* the iDrive row: "Directions card: compact, app's own for now - " then the reason, 90 characters in all */
+    const c = ctx();
+    const reasons = [];
+    run(c, 'syncTurnCard()'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    run(c, 'tc.link.proc = false; tc.link.emit("down", "cannot start (ENOENT)", false)'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    run(c, 'tc.link.ready = true; tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    const prefix = "Directions card: compact, app's own for now - ".length;
+    ok('every reason fits the iDrive row: ' + reasons.map((r) => r + ' (' + (prefix + r.length) + ')').join('; '),
+        reasons.every((r) => typeof r === 'string' && prefix + r.length <= 90));
+}
+
 (async () => {
     await reader();
+    reasonsFit();
     server();
     console.log(failed ? failed + ' FAILED' : 'all turn card tests passed');
     process.exit(failed ? 1 : 0);

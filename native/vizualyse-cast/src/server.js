@@ -153,9 +153,9 @@ settings.showBadge = settings.showBadge === true;
 settings.perfMode = settings.perfMode === true;
 /* the directions card: 'phone' (the map app's own, as before 0.4.5) or
  * 'compact' (waze-on-cluster's turn card at the bottom, "The compact turn
- * card"); smoothMap: the Smoother map option (carplay_screen.frameFor) */
+ * card") */
 settings.cardStyle = settings.cardStyle === 'compact' ? 'compact' : 'phone';
-settings.smoothMap = settings.smoothMap === true;
+delete settings.smoothMap;   /* 0.4.5's Smoother map, removed in 0.4.6 */
 settings.carplayResume = settings.carplayResume === 'map' || settings.carplayResume === 'hud' ? settings.carplayResume : null;
 
 /* ---- the car's badge --------------------------------------------------------
@@ -362,8 +362,8 @@ function play(opts) {
         const t = carplay.TARGETS[opts.output];
         o = Object.assign({}, o, { w: t.w, h: t.h, fps: perf ? carplay.PERF_FPS[opts.output] || t.fps : t.fps }, t.xband ? { xband: t.xband } : {}, t.band ? { band: t.band } : {});
         /* the frame cluster-render gets: the map's 1088x480 with map_updates
-         * in the performance mode, 736x360 stretched back with Smoother map */
-        fr = carplay.frameFor(opts.output, { perf: perf, smooth: settings.smoothMap });
+         * in the performance mode */
+        fr = carplay.frameFor(opts.output, { perf: perf });
         o.w = fr.w; o.h = fr.h;
         try {
             const d = carplay.wantDisplay(opts.output, undefined, settings.carplayCentre, settings.carplayHudAlt);
@@ -405,10 +405,9 @@ function play(opts) {
     const env = Object.assign({}, process.env, { http_proxy: 'http://127.0.0.1:' + PROXY_PORT, https_proxy: 'http://127.0.0.1:' + PROXY_PORT });
     /* fd 3: the sound; fd 4: the CarPlay preview */
     const ff = spawn(FFMPEG, args, { env: env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
-    const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf, smooth: !!(fr && opts.output === 'map' && settings.smoothMap) };
+    const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf };
     player = p;
     log('play: ' + opts.shown + ' on ' + opts.output + (opts.audio ? ' with audio at ' + opts.volume + '%' : ' without audio') + (preview ? ', a preview for the touch screen' : '') +
-        (fr && opts.output === 'map' && settings.smoothMap ? ', Smoother map (' + o.w + 'x' + o.h + ' stretched to 984x480)' : '') +
         (perf ? ', performance mode (every frame, ' + o.fps + ' fps layer' + (fr && fr.mapUpdates ? ', map_updates, ' + o.w + 'x' + o.h : cr.alwaysPacked ? ', always_packed' : '') + ')' : ''));
     ff.on('error', (e) => { p.lastErr.push('ffmpeg: ' + e.message); log('ffmpeg: ' + e.message); });
     /* the preview's pictures: always read (a full pipe would hold the
@@ -564,7 +563,6 @@ function status() {
         badge: { show: settings.showBadge, shown: settings.showBadge && !badge.hold, route: badge.route, why: badge.why, slot: badge.text },
         perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote },
         card: cardStatus(Date.now()),
-        smooth: { on: settings.smoothMap },
         outputs: Object.keys(OUTPUTS).filter((k) => k !== 'console' || consoleOut.available()).map((k) => ({ id: k, title: OUTPUTS[k].title })) }, s);
 }
 
@@ -669,10 +667,6 @@ const web = http.createServer((req, res) => {
         if (u.pathname === '/api/card-style') {
             const why = setCardStyle(b.style);
             return why ? json(res, 400, { error: why }) : json(res, 200, status());
-        }
-        if (u.pathname === '/api/smooth-map') {
-            setSmoothMap(b.on === true);
-            return json(res, 200, status());
         }
         if (u.pathname === '/api/perf-mode') {
             setPerfMode(b.on === true);
@@ -890,11 +884,12 @@ function cardWanted() {
 }
 /* Why the compact card can't stand in for the phone's own now; null: it can. */
 function cardBlocked(now) {
-    if (!tc.link.ready) return tc.why ? 'the route reader is not running (' + tc.why + ')' : 'starting the route reader';
-    if (tc.state.navView === 0) return 'the cluster\'s Central display area is Off: BMW keeps no route for it';
-    if (tc.state.navView === 3) return 'the cluster\'s Central display area is Assisted Driving View: BMW keeps no route for it';
+    /* short: the iDrive list's row shows about 40 characters of it */
+    if (!tc.link.ready) return tc.why ? 'reader: ' + tc.why : 'starting the reader';
+    if (tc.state.navView === 0) return 'cluster view Off (no route box)';
+    if (tc.state.navView === 3) return 'cluster view Assisted Driving (no route box)';
     if (tc.state.guiding === 1 && !tc.cardSeen && tc.guidingSince !== null && now - tc.guidingSince >= CARD_STARVED_MS) {
-        return 'this route brings no manoeuvre from the navigation';
+        return 'no turns from this route';
     }
     return null;
 }
@@ -942,15 +937,6 @@ function setCardStyle(style) {
     log('turncard: the directions card ' + (style === 'compact' ? 'compact (at the bottom)' : 'the map app\'s own') + ' saved');
     syncTurnCard();
     syncScene();
-    return null;
-}
-/* Smoother map: the CarPlay map at 3/4 size, stretched back (frameFor); the
- * picture playing starts again with it. */
-function setSmoothMap(on) {
-    settings.smoothMap = !!on;
-    saveSettings();
-    log('smooth: Smoother map ' + (on ? 'on' : 'off') + (player && player.opts.source === 'carplay' && player.opts.output === 'map' ? ': the CarPlay map starts again with it' : ''));
-    if (player && player.opts.source === 'carplay' && player.opts.output === 'map' && settings.enabled) play(carplayOpts('map'));
     return null;
 }
 
@@ -1143,7 +1129,6 @@ function command(c) {
     if (c.cmd === 'showBadge') return setShowBadge(c.on === true);
     if (c.cmd === 'perfMode') return setPerfMode(c.on === true);
     if (c.cmd === 'cardStyle') return setCardStyle(c.style);
-    if (c.cmd === 'smoothMap') return setSmoothMap(c.on === true);
     if (!settings.enabled) return 'Cast to cluster is off';
     if (c.cmd === 'carplay') return playCarplay(c.output);
     if (c.cmd === 'stop') { forgetResume('stopped on the iDrive page'); stopPlayer('stopped on the iDrive page'); return null; }

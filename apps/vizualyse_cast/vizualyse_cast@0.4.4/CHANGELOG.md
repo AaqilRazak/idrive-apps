@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.4
+
+- The "Smoother map" row is gone (Cast to cluster 0.4.6 drops the option).
+- The directions card's row says why the compact card waits in a few
+  words that fit the row ("compact, app's own for now - reader: ...").
+  Needs Cast to cluster 0.4.6 (required).
+
 ## 0.4.3
 
 - Two rows after the experimental performance mode: "Directions card" (the
