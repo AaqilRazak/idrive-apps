@@ -213,6 +213,13 @@ CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
 
+**0.4.7:** the compact card's reader reaches the car: it runs with the HMI
+user's groups from `/etc/group` (`mgu_someip`, the vsomeip routing manager's,
+was missing: it started and heard nothing, and the map had no card at all),
+and vsomeip's console log no longer lands among its pictures. Tested against
+the real vsomeip and a stand-in for the car (`turncard/test/run.sh`). The
+phone page shows the reader's last notes.
+
 **0.4.6:** the compact turn card's reader starts on the car (0.4.5's
 `cast-turncard` asked for the loader at `/lib64/...`, which the head unit
 does not have, so it never started and the app's own card stayed); its
@@ -232,14 +239,14 @@ Maps, Waze), so it looks the same in all of them and takes less of the map.
 While it stands in, the phone is asked for the map alone (no cards of its
 own). The app's own cards stay, and the list row says why:
 
+- whenever there is no card to show (since 0.4.7): the compact card takes over
+  with a manoeuvre, not before, and gives way 5 s after the last;
 - until the reader (`cast-turncard`, started with the CarPlay map on the
   cluster) runs: without vsomeip 3 or the HMI's user it never does, and is
   tried again after 15 s, doubling to 5 min;
 - while the cluster's Central display area (CAR › Settings › Displays ›
   Instrument cluster) is Off or Assisted Driving View: BMW keeps no route
-  box for the cluster then;
-- for a route that brings no manoeuvre within 15 s (an app that sends no
-  guidance), until that route ends.
+  box for the cluster then.
 
 Only on the cluster map, never on the HUD. `{"cmd":"cardStyle","style":"phone"|"compact"}`,
 `POST /api/card-style`; the status's `card` says the style, whether the card

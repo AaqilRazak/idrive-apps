@@ -29,9 +29,11 @@ sh turncard/build.sh            # build/cast-turncard (Docker, linux/amd64)
 build/cast-turncard --example right "300 m" "Main Street" 14:05 "12 min" > card   # one card, no vsomeip
 ```
 
-`build.sh` checks the binary needs nothing but glibc 2.27 and libstdc++ (no
+`sh turncard/test/run.sh` runs it against the real vsomeip and a stand-in for
+the car. `build.sh` checks the binary needs nothing but glibc 2.27 and libstdc++ (no
 vsomeip). Started by Cast as root, `cast-turncard` drops to `hmi_5000` with
-the groups `mgu_ufipc` and `tm_oap_app` (waze-on-cluster's service user),
+its groups from `/etc/group` (`mgu_someip`, the routing manager's, is the one it
+cannot do without), `mgu_ufipc` and `tm_oap_app` (waze-on-cluster's service user),
 whose vsomeip security policy allows reading those services; it refuses to
 read them as root. Without vsomeip, or without that user, it says why
 (`error ...`) and ends, and Cast keeps the map app's own cards.

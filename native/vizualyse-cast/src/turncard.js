@@ -33,6 +33,7 @@ class TurnCard extends EventEmitter {
         this.need = null;   /* { w, h, bytes } while a card's pixels are due */
         this.why = null;
         this.stopped = false;
+        this.notes = [];
     }
 
     running() { return !!this.proc; }
@@ -44,6 +45,7 @@ class TurnCard extends EventEmitter {
         this.need = null;
         this.why = null;
         this.stopped = false;
+        this.notes = [];
         let proc;
         try {
             proc = spawn(this.bin, args || ['--compact'], { stdio: ['pipe', 'pipe', 'pipe'] });
@@ -54,7 +56,7 @@ class TurnCard extends EventEmitter {
         this.proc = proc;
         proc.stdin.on('error', () => { /* it has gone: its exit follows */ });
         proc.stdout.on('data', (d) => { if (this.proc === proc) this._data(d); });
-        proc.stderr.on('data', (d) => String(d).split('\n').forEach((l) => { if (l.trim()) this.log('turncard: ' + l.trim()); }));
+        proc.stderr.on('data', (d) => String(d).split('\n').forEach((l) => { if (l.trim()) this._note(l.trim()); }));
         proc.on('error', (e) => {
             if (this.proc !== proc) return;
             this.why = this.why || e.message;
@@ -81,6 +83,16 @@ class TurnCard extends EventEmitter {
         try { proc.stdin.end(); } catch (e) { /* gone */ }
         /* it ends when its stdin closes; a stuck one is killed */
         setTimeout(() => { try { proc.kill('SIGKILL'); } catch (e) { /* gone */ } }, 2000).unref();
+    }
+
+    /* The reader's own lines (it never names a road), the last few kept for
+     * the phone page; vsomeip's go to the log only. */
+    _note(l) {
+        this.log('turncard: ' + l);
+        const m = /^[A-Z] \S+: (.*)$/.exec(l) || /^\S+ \S+ \[(?:warning|error)\] (.*)$/.exec(l);
+        if (!m) return;
+        this.notes.push(m[1].slice(0, 160));
+        if (this.notes.length > 12) this.notes.shift();
     }
 
     _down(why) {

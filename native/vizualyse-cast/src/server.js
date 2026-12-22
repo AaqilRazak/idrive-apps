@@ -831,22 +831,20 @@ function setShowBadge(on) {
  * that sends guidance fills (Apple Maps, Google Maps, Waze): cast-turncard
  * reads it over SOME/IP as the HMI's user and draws it; this side puts the
  * picture on the map and asks the phone for the map alone (no cards of its
- * own) while the card can stand in for them. The phone's own cards are kept
- * (cardBlocked):
- *  - until the reader runs (it starts with the CarPlay map on the cluster;
- *    after it fails, again in 15 s, doubling to 5 min);
- *  - while the cluster's Central display area is Off or Assisted Driving
- *    View, with which BMW keeps no route box for the cluster;
- *  - for a route that brings no manoeuvre within 15 s (an app that sends no
- *    guidance), until that route ends.
+ * own) only while there is a card to show, and CARD_LINGER_MS after the
+ * last: with none, whatever the reason (the reader not running, nothing
+ * from the car, an app that sends no guidance), the phone draws its own.
+ * cardBlocked says why. A failed reader is tried again in 15 s, doubling to
+ * 5 min. (0.4.5-0.4.6 took over as soon as the reader ran, and a reader the
+ * car told nothing left the map with no card at all.)
  * Only on the cluster map, never on the HUD. */
-const CARD_X = 364, CARD_Y = 418, CARD_STARVED_MS = 15000;
+const CARD_X = 364, CARD_Y = 418, CARD_LINGER_MS = 5000, CARD_CONNECT_MS = 20000;
 const tc = {
     link: new TurnCard(TURNCARD, log), layer: null, w: 0, h: 0, shown: false, card: null,
-    state: { guiding: -1, provider: -1, navView: -1 }, guidingSince: null, cardSeen: false,
+    state: { guiding: -1, provider: -1, navView: -1 }, readyAt: null, goneAt: null,
     failures: 0, retryAt: 0, why: null, effective: false,
 };
-tc.link.on('ready', () => { tc.failures = 0; tc.why = null; log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
+tc.link.on('ready', () => { tc.failures = 0; tc.why = null; tc.readyAt = Date.now(); log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
 tc.link.on('down', (why, stopped) => {
     const wanted = readerWanted();
     if (wanted && !stopped) {
@@ -857,16 +855,17 @@ tc.link.on('down', (why, stopped) => {
     }
     tc.card = null;
     tc.state = { guiding: -1, provider: -1, navView: -1 };
-    tc.guidingSince = null;
+    tc.readyAt = tc.goneAt = null;
     hideCard();
     syncTurnCard();
 });
-tc.link.on('card', (w, h, px) => { tc.card = { w: w, h: h, px: px }; tc.cardSeen = true; syncTurnCard(); showCard(); });
-tc.link.on('none', () => { tc.card = null; hideCard(); });
+tc.link.on('card', (w, h, px) => { tc.card = { w: w, h: h, px: px }; tc.goneAt = null; syncTurnCard(); showCard(); });
+tc.link.on('none', () => { if (tc.card) tc.goneAt = Date.now(); tc.card = null; hideCard(); syncTurnCard(); });
 tc.link.on('state', (st) => {
-    if (st.guiding === 1 && tc.state.guiding !== 1) { tc.guidingSince = Date.now(); tc.cardSeen = !!tc.card; }
-    if (st.guiding !== 1) tc.guidingSince = null;
-    if (st.navView !== tc.state.navView) log('turncard: the cluster\'s navigation view ' + st.navView + ' (0 off, 1 route preview, 2 map view, 3 assisted driving view)');
+    if (['guiding', 'provider', 'navView'].some((k) => st[k] !== tc.state[k])) {
+        log('turncard: guiding ' + st.guiding + ', provider ' + st.provider + ' (1 CarPlay), navigation view ' + st.navView +
+            ' (0 off, 1 route preview, 2 map view, 3 assisted driving view); -1 not known');
+    }
     tc.state = st;
     syncTurnCard();
 });
@@ -886,12 +885,15 @@ function cardWanted() {
 function cardBlocked(now) {
     /* short: the iDrive list's row shows about 40 characters of it */
     if (!tc.link.ready) return tc.why ? 'reader: ' + tc.why : 'starting the reader';
-    if (tc.state.navView === 0) return 'cluster view Off (no route box)';
-    if (tc.state.navView === 3) return 'cluster view Assisted Driving (no route box)';
-    if (tc.state.guiding === 1 && !tc.cardSeen && tc.guidingSince !== null && now - tc.guidingSince >= CARD_STARVED_MS) {
-        return 'no turns from this route';
+    if (tc.card || (tc.goneAt !== null && now - tc.goneAt < CARD_LINGER_MS)) return null;
+    const t = tc.state;
+    if (t.navView === 0) return 'cluster view Off (no route box)';
+    if (t.navView === 3) return 'cluster view Assisted Driving (no route box)';
+    if (t.guiding === -1 && t.provider === -1 && t.navView === -1) {
+        return now - tc.readyAt < CARD_CONNECT_MS ? 'connecting to the car' : 'no data from the car';
     }
-    return null;
+    /* the navigation's state as it stands, to be read off the row */
+    return (t.guiding === 1 ? 'route, but no turns' : 'waiting for a route') + ' (' + [t.guiding, t.provider, t.navView].join('/') + ')';
 }
 function syncTurnCard() {
     const now = Date.now(), reader = readerWanted(), want = cardWanted();
@@ -928,7 +930,8 @@ function hideCard() {
 function cardStatus(now) {
     const want = cardWanted();
     return { style: settings.cardStyle, active: tc.effective, shown: tc.shown, why: want ? cardBlocked(now) : null,
-        guiding: tc.state.guiding, provider: tc.state.provider, navView: tc.state.navView };
+        guiding: tc.state.guiding, provider: tc.state.provider, navView: tc.state.navView,
+        notes: settings.cardStyle === 'compact' ? tc.link.notes || [] : [] };
 }
 function setCardStyle(style) {
     if (style !== 'phone' && style !== 'compact') return 'the directions card is phone or compact';

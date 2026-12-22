@@ -12,7 +12,7 @@
  * the reader only with the compact card chosen and the CarPlay map on the
  * cluster (not the HUD), kept through ffmpeg's restart gap; the phone's own
  * cards until the reader runs, while the cluster's view keeps no route box
- * (Off, Assisted Driving View), and for a route with no manoeuvre in 15 s;
+ * (Off, Assisted Driving View), and whenever there is no card to show;
  * the map alone asked of the phone only while the compact card stands in;
  * the card at the bottom (x 364, y 418) with the badge's hold; a failed
  * reader tried again after 15 s, doubling, a stopped one at once. */
@@ -115,20 +115,27 @@ function server() {
     ok('compact, the CarPlay map on the cluster: the reader starts; the phone\'s cards until it is ready',
         run(c, 'tc.link.starts') === 1 && run(c, 'tc.effective') === false && /starting the reader/.test(run(c, 'cardBlocked(Date.now())')) &&
         run(c, 'sceneOpts("map").directions') === true);
-    run(c, 'tc.link.ready = true; tc.link.emit("ready"); tc.link.emit("state", { guiding: 0, provider: 0, navView: 2 })');
-    ok('ready, Map view: the compact card stands in, the phone asked for the map alone (both its cards off)',
-        run(c, 'tc.effective') === true && c.scenes >= 1 && run(c, 'sceneOpts("map").directions') === false && run(c, 'sceneOpts("map").eta') === false);
-    ok('... the HUD\'s scene as before', run(c, 'sceneOpts("hud").directions') === true);
+    run(c, 'tc.link.ready = true; tc.link.emit("ready")');
+    ok('ready, nothing heard from the car: the phone\'s cards stay', run(c, 'tc.effective') === false && run(c, 'sceneOpts("map").directions') === true &&
+        run(c, 'cardBlocked(Date.now())') === 'connecting to the car' && run(c, 'cardBlocked(Date.now() + 20000)') === 'no data from the car');
+    run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2 })');
+    ok('a route, no card yet: the phone\'s cards stay, and why', run(c, 'tc.effective') === false && run(c, 'cardBlocked(Date.now())') === 'route, but no turns (1/1/2)');
     c.cardPx = card;
     run(c, 'tc.link.emit("card", 360, 34, cardPx)');
+    ok('a card: the compact one stands in, the phone asked for the map alone (both its cards off)',
+        run(c, 'tc.effective') === true && c.scenes >= 1 && run(c, 'sceneOpts("map").directions') === false && run(c, 'sceneOpts("map").eta') === false);
+    ok('... the HUD\'s scene as before', run(c, 'sceneOpts("hud").directions') === true);
     const img = c.images[0];
     ok('a manoeuvre: the card on the map at the bottom (x 364, y 418, 360x34), over the video, with the badge\'s hold',
         img && img.target === 'map' && img.klass === 'overlay' && img.x === 364 && img.y === 418 && img.w === 360 && img.h === 34 &&
-        img.guide_hold === true && img.yield === false && c.pixels.length === 1 && c.pixels[0][1] === card.length && run(c, 'tc.shown') === true);
+        img.guide_hold === true && img.yield === false && c.pixels.length >= 1 && c.pixels[0][1] === card.length && run(c, 'tc.shown') === true);
+    const px0 = c.pixels.length;
     run(c, 'tc.link.emit("card", 360, 34, cardPx)');
-    ok('... the next manoeuvre: the same layer, new pixels', c.images.length === 1 && c.pixels.length === 2);
+    ok('... the next manoeuvre: the same layer, new pixels', c.images.length === 1 && c.pixels.length === px0 + 1);
     run(c, 'tc.link.emit("none")');
-    ok('no manoeuvre: the card goes', c.drops.length === 1 && run(c, 'tc.shown') === false);
+    ok('no manoeuvre: the card goes, the map alone a moment longer (a recalculation)', c.drops.length === 1 && run(c, 'tc.shown') === false && run(c, 'tc.effective') === true);
+    c.now += 5000; run(c, 'syncTurnCard()');
+    ok('... 5 s: the phone\'s own cards again', run(c, 'tc.effective') === false && run(c, 'sceneOpts("map").directions') === true);
 
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })');
     ok('the cluster\'s view Assisted Driving View: the phone\'s own cards again, and why',
@@ -136,20 +143,8 @@ function server() {
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })');
     ok('... Off: the same', run(c, 'tc.effective') === false && /view Off/.test(run(c, 'cardBlocked(Date.now())')));
 
-    /* a route that brings no manoeuvre */
-    c = ctx();
-    run(c, 'syncTurnCard(); tc.link.ready = true; tc.link.emit("ready"); tc.link.emit("state", { guiding: 0, provider: 1, navView: 2 })');
-    c.now = 10000; run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2 })');
-    c.now = 24000; run(c, 'syncTurnCard()');
-    ok('a route, no manoeuvre for 14 s: the compact card still stands in', run(c, 'tc.effective') === true);
-    c.now = 25100; run(c, 'syncTurnCard()');
-    ok('... 15 s: the phone\'s own cards for this route, and why', run(c, 'tc.effective') === false && /no turns from this route/.test(run(c, 'cardBlocked(Date.now())')));
-    run(c, 'tc.link.emit("state", { guiding: 0, provider: 1, navView: 2 })');
-    ok('... the route over: the compact card again', run(c, 'tc.effective') === true);
-    c.now = 30000; run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2 })');
-    c.cardPx = card; c.now = 31000; run(c, 'tc.link.emit("card", 360, 34, cardPx)');
-    c.now = 60000; run(c, 'syncTurnCard()');
-    ok('a route whose manoeuvre came: the compact card stays', run(c, 'tc.effective') === true);
+    run(c, 'tc.link.emit("card", 360, 34, cardPx)');
+    ok('... a card all the same: it stands in', run(c, 'tc.effective') === true);
 
     /* the reader failing, and stopped */
     c = ctx();
@@ -199,6 +194,7 @@ function reasonsFit() {
     run(c, 'tc.link.proc = false; tc.link.emit("down", "cannot start (ENOENT)", false)'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.ready = true; tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    run(c, 'tc.link.emit("state", { guiding: 0, provider: -1, navView: -1 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     const prefix = "Directions card: compact, app's own for now - ".length;
     ok('every reason fits the iDrive row: ' + reasons.map((r) => r + ' (' + (prefix + r.length) + ')').join('; '),
         reasons.every((r) => typeof r === 'string' && prefix + r.length <= 90));

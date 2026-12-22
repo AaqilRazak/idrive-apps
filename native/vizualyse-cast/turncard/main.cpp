@@ -15,7 +15,7 @@
  *                                names), then it ends: no vsomeip, no user change
  *
  * Started as root by Cast, it drops to the HMI's user (hmi_5000, groups
- * hmi_5000, mgu_ufipc, tm_oap_app), whose vsomeip security policy allows
+ * its own from /etc/group, mgu_someip, mgu_ufipc, tm_oap_app), whose vsomeip security policy allows
  * reading the navigation's services, as waze-on-cluster's service does.
  *
  * stdout, binary, one message after another:
@@ -44,6 +44,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -55,12 +56,22 @@ using namespace woc;
 
 namespace {
 
-/* Everything to stdout, whole; false once Cast has gone. */
+/* Where the messages go: Cast's pipe. stdout itself is turned to stderr
+ * (own_stdout), since vsomeip can log to it (its console logging, as the
+ * unit's /etc/vsomeip says) and would garble them. */
+int g_out = 1;
+bool own_stdout()
+{
+    g_out = fcntl(1, F_DUPFD_CLOEXEC, 3);
+    return g_out >= 0 && dup2(2, 1) == 1;
+}
+
+/* Everything to Cast, whole; false once it has gone. */
 bool write_all(const void *p, size_t n)
 {
     const char *b = static_cast<const char *>(p);
     while (n) {
-        const ssize_t k = write(1, b, n);
+        const ssize_t k = write(g_out, b, n);
         if (k < 0 && errno == EINTR)
             continue;
         if (k <= 0)
@@ -82,9 +93,21 @@ bool drop_privileges(std::string *err)
         *err = "no user hmi_5000";
         return false;
     }
-    std::vector<gid_t> groups{pw->pw_gid};
-    for (const char *name : {"mgu_ufipc", "tm_oap_app"}) {
+    /* The user's own groups from /etc/group first, as systemd's User= does:
+     * mgu_someip among them, the vsomeip routing manager's. Without it the
+     * application starts and never reaches the routing manager: no service,
+     * no manoeuvre (0.4.5-0.4.6). */
+    int count = 64;
+    std::vector<gid_t> groups((size_t)count);
+    if (getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count) < 0) {
+        groups.resize((size_t)count);
+        getgrouplist(pw->pw_name, pw->pw_gid, groups.data(), &count);
+    }
+    groups.resize((size_t)count);
+    for (const char *name : {"mgu_someip", "mgu_ufipc", "tm_oap_app"}) {
         const struct group *g = getgrnam(name);
+        if (g && std::find(groups.begin(), groups.end(), g->gr_gid) != groups.end())
+            continue;
         if (g)
             groups.push_back(g->gr_gid);
         else
@@ -128,6 +151,10 @@ int main(int argc, char **argv)
         }
     }
     signal(SIGPIPE, SIG_IGN);
+    if (!own_stdout()) {
+        fprintf(stderr, "cast-turncard: stdout: %s\n", strerror(errno));
+        return 1;
+    }
     std::vector<uint8_t> rgba;
     if (example) {
         Maneuver m;
