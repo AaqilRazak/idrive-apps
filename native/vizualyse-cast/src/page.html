@@ -83,6 +83,7 @@
   <div class="row"><span>Show the car's badge <span class="small" id="badgeNote"></span></span><input id="showBadge" type="checkbox"></div>
   <div class="small" id="badgeSlot"></div>
   <div class="row"><span>Experimental performance mode <span class="small" id="perfNote"></span></span><input id="perfMode" type="checkbox"></div>
+  <div class="row"><span>Dark cluster map <span class="small">(in the day too)</span></span><input id="darkMap" type="checkbox"></div>
   <div class="row"><span>Compact directions card <span class="small" id="cardNote">(at the bottom, in place of the app's own)</span></span><input id="cardCompact" type="checkbox"></div>
   <div class="small" id="cardNotes" style="white-space:pre-line"></div>
   <div class="small">The badge over the map while no route; during a route the map (and its directions card) over it, never BMW's turn box. The performance mode: the CarPlay picture with every frame, and started again by itself (after a car start, a stall, or the cluster's own map taking it back).</div>
@@ -173,6 +174,7 @@
     $('cpHudAlt').disabled = !sw.installed;
     if (document.activeElement !== $('cpHudAlt')) $('cpHudAlt').checked = !!(s.carplay && s.carplay.hudAlt);
     var bg = s.badge || {}, pf = s.perf || {};
+    if (document.activeElement !== $('darkMap')) $('darkMap').checked = !!(s.carplay && s.carplay.dark);
     if (document.activeElement !== $('showBadge')) $('showBadge').checked = !!bg.show;
     $('badgeNote').textContent = bg.show ? '(' + (bg.shown ? 'shown' : 'map over it') + (bg.why ? ': ' + bg.why : '') + ')' : '';
     $('badgeSlot').textContent = bg.slot ? 'Badge slot: ' + bg.slot.replace(/\n/g, ' · ') : '';
@@ -265,6 +267,13 @@
     var box = this;
     box.disabled = true;
     api('/api/perf-mode', { on: box.checked })
+      .then(show).catch(function (e) { $('err').textContent = e.message; box.checked = !box.checked; })
+      .then(function () { box.disabled = false; });
+  };
+  $('darkMap').onchange = function () {
+    var box = this;
+    box.disabled = true;
+    api('/api/dark-map', { on: box.checked })
       .then(show).catch(function (e) { $('err').textContent = e.message; box.checked = !box.checked; })
       .then(function () { box.disabled = false; });
   };

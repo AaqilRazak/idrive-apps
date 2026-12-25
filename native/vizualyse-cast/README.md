@@ -214,6 +214,11 @@ CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
 
+**0.4.10:** "Dark cluster map: always" on the list (and the phone page): the
+cluster map dark in the day too, whatever the car's day / night says, by
+hook111's `/run/hook111/night` (0.1.6+), at once and at each start. The map app
+decides whether it follows; Waze has a day / night setting of its own.
+
 **0.4.9:** the compact card reads the phone's own route guidance: hook111
 0.1.7 copies the phone's iAP2 guidance messages (0x5201, 0x5202) to
 `/run/hook111/guide.sock`, and `cast-turncard` draws them (`turncard/iap_guidance.h`,

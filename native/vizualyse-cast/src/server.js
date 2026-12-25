@@ -152,6 +152,7 @@ settings.carplayDirections = settings.carplayDirections !== false;
 settings.carplayEta = settings.carplayEta !== false;
 settings.showBadge = settings.showBadge === true;
 settings.perfMode = settings.perfMode === true;
+settings.darkMap = settings.darkMap === true;   /* the cluster map dark in the day too (0.4.10) */
 /* the directions card: 'phone' (the map app's own, as before 0.4.5) or
  * 'compact' (waze-on-cluster's turn card at the bottom, "The compact turn
  * card") */
@@ -571,7 +572,7 @@ function status() {
         source: player ? player.opts.source || 'url' : (lastPlay && lastPlay.source) || 'url',
         carplay: { armed: c.armed, ready: c.ready, why: c.why, mode: c.mode, streaming: c.streaming, frames: c.frames,
             display: c.display, wanted: c.wanted, size: c.size, switch: carplaySwitch(), cards: carplayCards(c), centre: carplayCentre(c), hudAlt: settings.carplayHudAlt,
-            night: { now: c.night, car: c.nightCar, acked: c.nightAcked } },
+            night: { now: c.night, car: c.nightCar, acked: c.nightAcked }, dark: settings.darkMap },
         badge: { show: settings.showBadge, shown: settings.showBadge && !badge.hold, route: badge.route, why: badge.why, slot: badge.text },
         perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote, rate: frameRate(player, Date.now()) },
         card: cardStatus(Date.now()),
@@ -684,6 +685,10 @@ const web = http.createServer((req, res) => {
             setPerfMode(b.on === true);
             return json(res, 200, status());
         }
+        if (u.pathname === '/api/dark-map') {
+            setDarkMap(b.on === true);
+            return json(res, 200, status());
+        }
         if (u.pathname === '/api/show-badge') {
             setShowBadge(b.on === true);
             return json(res, 200, status());
@@ -759,12 +764,21 @@ function sceneOpts(out) {
     return { directions: alt ? false : settings.carplayDirections, eta: settings.carplayEta, wide: alt || !settings.carplayCentre };
 }
 function syncScene() {
+    try { carplay.wantDark(settings.darkMap); } catch (e) { log('carplay: day / night: ' + e.message); }
     try { return carplay.wantScene(sceneOpts(carplayOutput())); } catch (e) { log('carplay: scene: ' + e.message); return null; }
 }
 function carplayCards(c) {
     const url = carplay.sceneUrl(sceneOpts(carplayOutput()));
     return { directions: settings.carplayDirections, eta: settings.carplayEta, url: url,
         pending: c.streaming && !carplay.sceneTaken(c, url) ? 'in a moment' : null };
+}
+/* The cluster map dark always, or with the car's day / night. */
+function setDarkMap(on) {
+    settings.darkMap = !!on;
+    saveSettings();
+    log('carplay: the cluster map ' + (settings.darkMap ? 'dark always' : 'follows the car\'s day and night'));
+    syncScene();
+    return null;
 }
 function setCarplayCards(b) {
     if (typeof b.directions === 'boolean') settings.carplayDirections = b.directions;
@@ -1168,6 +1182,7 @@ function command(c) {
     if (c.cmd === 'carplayCentre') return setCarplayCentre(c.on === true);
     if (c.cmd === 'carplayHudAlt') return setCarplayHudAlt(c.on === true);
     if (c.cmd === 'showBadge') return setShowBadge(c.on === true);
+    if (c.cmd === 'darkMap') return setDarkMap(c.on === true);
     if (c.cmd === 'perfMode') return setPerfMode(c.on === true);
     if (c.cmd === 'cardStyle') return setCardStyle(c.style);
     if (!settings.enabled) return 'Cast to cluster is off';

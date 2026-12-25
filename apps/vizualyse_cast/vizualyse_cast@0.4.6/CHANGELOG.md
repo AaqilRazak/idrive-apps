@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6
+
+- "Dark cluster map" after the directions card: with the car's day / night,
+  or always dark. Needs Cast to cluster 0.4.10 (required).
+
 ## 0.4.5
 
 - The performance mode's row shows how many map pictures a second the phone

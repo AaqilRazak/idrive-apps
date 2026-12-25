@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "id": "vizualyse_cast",
-  "version": "0.4.5",
-  "tree": "vizualyse_cast@0.4.5",
+  "version": "0.4.6",
+  "tree": "vizualyse_cast@0.4.6",
   "modules": [
     "src/vizualyse_cast.js",
     "src/cast_control.js",

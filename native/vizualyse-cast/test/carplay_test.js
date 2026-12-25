@@ -604,6 +604,22 @@ async function perfServer(cluster) {
         ok('control socket, the app\'s own card again: the phone\'s cards back, the compact card gone', !cs.some((l) => l.ev === 'error') && back &&
             st.card.active === false && st.card.shown === false && saved().cardStyle === 'phone');
 
+        /* 0.4.10: the cluster map dark always */
+        const night = () => { try { return fs.readFileSync(path.join(run, 'night'), 'utf8').trim(); } catch (e) { return null; } };
+        ok('the dark map: off by default, the car\'s day / night left alone', st.carplay.dark === false && night() === null);
+        const dk = await ctl(sock, { cmd: 'darkMap', on: true });
+        ok('... on from the list: hook111 told "night" at once, saved', !dk.some((l) => l.ev === 'error') && night() === 'night' && saved().darkMap === true);
+        fs.unlinkSync(path.join(run, 'night'));
+        let again = false;
+        for (let i = 0; i < 70 && !again; i++) { await sleep(100); again = night() === 'night'; }
+        ok('... told again by itself in a new start\'s folder', again);
+        r = await post(PORT, '/api/dark-map', token, { on: false });
+        ok('... off from the phone page: the car\'s own again', r.code === 200 && night() === null && saved().darkMap === false && JSON.parse(r.body).carplay.dark === false);
+        fs.writeFileSync(path.join(run, 'night'), 'day\n');
+        await sleep(5500);
+        ok('... a "day" somebody else put there stays', night() === 'day');
+        fs.unlinkSync(path.join(run, 'night'));
+
         r = await post(PORT, '/api/smooth-map', token, { on: true });
         ok('0.4.5\'s Smoother map is gone: its endpoint answers not found', r.code === 404 && !('smoothMap' in saved()));
         r = await post(PORT, '/api/stop', token, {});

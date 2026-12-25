@@ -190,7 +190,7 @@ async function main() {
     assert(/<component id="21" type="label" widget="LT_Label_1Graphic_Scalable">/.test(XML), 'the QR is a scalable graphic label');
     const buttons = Object.keys(comps).filter((id) => comps[id].type === 'button').map((id) => comps[id].name).sort();
     assert.deepStrictEqual(buttons, ['castCardStyle', 'castCarplayCentre', 'castCarplayDirections', 'castCarplayEta', 'castCarplayHud', 'castCarplayHudAlt', 'castCarplayMap', 'castCarplayOn', 'castCarplayZoomIn', 'castCarplayZoomOut',
-        'castConsole', 'castEnable', 'castHud', 'castMap', 'castPerfMode', 'castQrToggle', 'castShowBadge', 'castStop', 'castTouch']);
+        'castConsole', 'castDarkMap', 'castEnable', 'castHud', 'castMap', 'castPerfMode', 'castQrToggle', 'castShowBadge', 'castStop', 'castTouch']);
     assert.strictEqual(UI.containers['1'].components['46'].name, 'castTouch');
     const ids = (XML.match(/<(?:component|container|layoutGroup) id="\d+"/g) || []).map((m) => m.replace(/\D/g, ''));
     assert.strictEqual(new Set(ids).size, ids.length, 'every id on the page is its own: ' + ids.filter((x, i) => ids.indexOf(x) !== i).join(', '));
@@ -347,6 +347,24 @@ async function main() {
     byName.castPerfMode.emit('action');
     await until('perfMode off sent', () => received.some((c) => c.cmd === 'perfMode' && c.on === false));
     console.log("ok   the car's badge and the performance mode: on the list, each shown and toggled by a press (showBadge, perfMode)");
+
+    /* Cast to cluster 0.4.10's: the dark cluster map */
+    assert(byName.castDarkMap.text === 'Dark cluster map: needs Cast to cluster 0.4.10' && byName.castDarkMap.enabled === false, 'an older Cast: ' + byName.castDarkMap.text);
+    const cp0 = st.carplay;
+    st = Object.assign({}, st, { carplay: Object.assign({}, cp0, { dark: false }) });
+    control.broadcast();
+    await until('dark row on', () => byName.castDarkMap.enabled === true && byName.castDarkMap.text === 'Dark cluster map: with the car');
+    await sleep(450);
+    byName.castDarkMap.emit('action');
+    await until('darkMap on sent', () => received.some((c) => c.cmd === 'darkMap' && c.on === true));
+    st = Object.assign({}, st, { carplay: Object.assign({}, cp0, { dark: true }) });
+    control.broadcast();
+    await until('dark always', () => byName.castDarkMap.text === 'Dark cluster map: always');
+    await sleep(450);
+    byName.castDarkMap.emit('action');
+    await until('darkMap off sent', () => received.some((c) => c.cmd === 'darkMap' && c.on === false));
+    st = Object.assign({}, st, { carplay: cp0 });
+    console.log('ok   the dark cluster map: on the list, shown and toggled by a press (darkMap)');
 
     /* Cast to cluster 0.4.5's: the directions card */
     assert(byName.castCardStyle.text === 'Directions card: needs Cast to cluster 0.4.5' && byName.castCardStyle.enabled === false,

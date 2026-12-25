@@ -185,6 +185,16 @@ class CastControl extends EventEmitter {
         const r = this.perfMode() && this.status.perf.rate;
         return 'Experimental performance mode: ' + (this.perfMode() ? 'on' : 'off') + (r ? ' - ' + r.fps + ' fps, longest gap ' + r.gap + ' ms' : '');
     }
+    /* Cast to cluster 0.4.10: the cluster map dark in the day too
+     * (status.carplay.dark), or with the car's day / night */
+    hasDarkMap() { return !!(this.status && this.status.carplay && typeof this.status.carplay.dark === 'boolean'); }
+    darkMap() { return this.hasDarkMap() && this.status.carplay.dark; }
+    setDarkMap(on) { return this._send({ cmd: 'darkMap', on: !!on }); }
+    darkMapText() {
+        if (!this.status) return 'Dark cluster map: -';
+        if (!this.hasDarkMap()) return 'Dark cluster map: needs Cast to cluster 0.4.10';
+        return 'Dark cluster map: ' + (this.darkMap() ? 'always' : 'with the car');
+    }
     /* Cast to cluster 0.4.5: the directions card (status.card: { style,
      * active, shown, why }) */
     hasCard() { return !!(this.status && this.status.card); }

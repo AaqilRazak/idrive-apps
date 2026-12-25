@@ -280,6 +280,18 @@ function requestZoom(dir, run) {
  * Returns { wanted, pending } (pending: the phone was last offered another),
  * or null when hook111's run directory isn't there (not armed this start).
  * Throws on a view that isn't one of VIEWS. */
+/* The cluster map dark whatever the car's day / night says (hook111 0.1.6+
+ * reads <run>/night: "night" or "day" forces it, no file: the car's own). It
+ * goes to the phone at once while the stream runs. Off takes only a "night"
+ * away: a "day" is somebody else's. Returns false when hook111 isn't there. */
+function wantDark(on, run) {
+    run = run || RUN;
+    if (!fs.existsSync(run)) return false;
+    const f = path.join(run, 'night');
+    if (on) writeIfChanged(f, 'night');
+    else if ((readText(f) || '').trim() === 'night') fs.unlinkSync(f);
+    return true;
+}
 function wantView(view, run) {
     run = run || RUN;
     if (VIEWS.indexOf(view) < 0) throw new Error('view is ' + VIEWS.join(', '));
@@ -393,4 +405,4 @@ function switchState(o) {
     return { installed: true, on: saved === 'alt', saved: saved, pending: pending };
 }
 
-module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, perfInputArgs, outputArgs, perfOutputArgs, frameFor, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };
+module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, wantDark, requestZoom, inputArgs, perfInputArgs, outputArgs, perfOutputArgs, frameFor, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };

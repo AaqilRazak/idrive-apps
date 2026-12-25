@@ -49,7 +49,7 @@ const SCREEN_NAME = 'ST_OnlineApps_VizualyseCastScreen';
 const N = {
     status: 'castStatus', touch: 'castTouch', qr: 'castQr', link: 'castLink', hint: 'castHint', stop: 'castStop',
     map: 'castMap', hud: 'castHud', console: 'castConsole', qrToggle: 'castQrToggle', info: 'castInfo',
-    enable: 'castEnable', carplayOn: 'castCarplayOn', carplayDirections: 'castCarplayDirections', carplayEta: 'castCarplayEta', carplayZoomIn: 'castCarplayZoomIn', carplayZoomOut: 'castCarplayZoomOut', carplayCentre: 'castCarplayCentre', carplayHudAlt: 'castCarplayHudAlt', showBadge: 'castShowBadge', perfMode: 'castPerfMode', cardStyle: 'castCardStyle', carplayMap: 'castCarplayMap', carplayHud: 'castCarplayHud',
+    enable: 'castEnable', carplayOn: 'castCarplayOn', carplayDirections: 'castCarplayDirections', carplayEta: 'castCarplayEta', carplayZoomIn: 'castCarplayZoomIn', carplayZoomOut: 'castCarplayZoomOut', carplayCentre: 'castCarplayCentre', carplayHudAlt: 'castCarplayHudAlt', showBadge: 'castShowBadge', perfMode: 'castPerfMode', cardStyle: 'castCardStyle', darkMap: 'castDarkMap', carplayMap: 'castCarplayMap', carplayHud: 'castCarplayHud',
 };
 const PRESS_DEDUPE_MS = 400;
 const ROW_CHARS = 90;
@@ -177,6 +177,7 @@ class CastApp extends OnlineApp {
         this._bind(N.carplayHudAlt, () => this._control.setCarplayHudAlt(!this._control.carplayHudAlt()));
         this._bind(N.showBadge, () => this._control.setShowBadge(!this._control.showBadge()));
         this._bind(N.perfMode, () => this._control.setPerfMode(!this._control.perfMode()));
+        this._bind(N.darkMap, () => this._control.setDarkMap(!this._control.darkMap()));
         this._bind(N.cardStyle, () => this._control.setCardStyle(this._control.cardStyle() === 'compact' ? 'phone' : 'compact'));
         this._bind(N.carplayMap, () => this._control.carplay('map'));
         this._bind(N.carplayHud, () => this._control.carplay('hud'));
@@ -335,6 +336,8 @@ class CastApp extends OnlineApp {
         this._write(N.perfMode, c.perfText());
         en(N.perfMode, up && c.hasPerf());
         /* Cast to cluster 0.4.5's: the directions card */
+        this._write(N.darkMap, c.darkMapText());
+        en(N.darkMap, up && c.hasDarkMap());
         this._write(N.cardStyle, c.cardStyleText());
         en(N.cardStyle, up && c.hasCard());
         en(N.carplayMap, on && c.canCarplay());
