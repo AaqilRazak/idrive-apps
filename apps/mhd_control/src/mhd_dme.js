@@ -3,8 +3,9 @@
 /**
  * MHD+'s settings in the engine computer: the exhaust flap, the engine map,
  * max cooling. They live in the DME, not in this app: one press sends one
- * command, the DME echoes it and MHD+ carries it out from then on. Nothing
- * is ever sent again by itself.
+ * command, the DME echoes it and MHD+ carries it out from then on, driving
+ * included (confirmed for the flap by a G80's owner, IterioDev/car-apps
+ * issue 3). Nothing is ever sent again by itself.
  *
  *   map          2F 01 <map - 1>            -> 6F 01 <map - 1>
  *   flap         2F 02 0 stock | 1 open | 2 closed  -> 6F 02 <same>
@@ -316,6 +317,12 @@ class MhdDme extends EventEmitter {
         this.note = note;
         if (note) this._noteTimer = setTimeout(() => { this.note = null; this.emit('change'); }, this.times.note);
         this.emit('change');
+    }
+
+    /* statusText() is about something wrong */
+    trouble() {
+        if (this.busy) return false;
+        return this.note ? !!this.note.bad : (!this.link.up && this.link.failed) || (this.link.up && (this.silent || this.mhd === false));
     }
 
     statusText() {

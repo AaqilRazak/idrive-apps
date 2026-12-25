@@ -1,16 +1,19 @@
 {
   "schema": 1,
   "id": "mhd_control",
-  "version": "0.1.0",
-  "tree": "mhd_control@0.1.0",
+  "version": "0.2.0",
+  "tree": "mhd_control@0.2.0",
   "modules": [
     "src/mhd_control.js",
     "src/dme_link.js",
     "src/mhd_dme.js",
     "src/settings.js",
     "src/speller.js",
-    "src/pictures.js",
-    "src/tiles.js"
+    "src/screen.js",
+    "src/ui.js",
+    "src/art.js",
+    "src/png.js",
+    "src/mgu_render_client.js"
   ],
   "sdk": [
     "oap-sdk/src/core/OnlineApp.js",

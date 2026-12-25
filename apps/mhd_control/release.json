@@ -1,5 +1,8 @@
 {
   "build": "node tools/build.js",
+  "requires": {
+    "mgu-render": "0.8.1"
+  },
   "uninstallable": true,
   "mguHmi": [
     "ID7"

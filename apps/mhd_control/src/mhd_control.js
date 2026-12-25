@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Aaqil Razak
 /**
  * mhd_control - MHD Control: the exhaust flap, the engine map and max
- * cooling of an MHD+ tuned engine computer, on one iDrive page.
+ * cooling of an MHD+ tuned engine computer.
  *
- * The page (LT_State_Wide): the status; a picture of the engine computer
- * with its map, the cooling fan and the exhaust with its flap, as they are
- * now; three drop-downs (Exhaust flap, Engine map, Max cooling); Settings,
- * a second state where each map gets a name through the HMI's own speller.
+ * The page is drawn (ui.js) by mgu-render, the Store's renderer (screen.js):
+ * sections on the left, the chosen one's picture and state in the middle,
+ * its choices on the right, by touch or the controller. It has two HMI
+ * states: Embed (the renderer draws inside it) and Layer (over it), each
+ * with invisible buttons the HMI can move its focus over. Without the
+ * renderer the app shows a plain list of BMW's own rows instead.
  *
  * What is chosen goes to the engine computer once (mhd_dme.js), which keeps
  * it: the app has nothing to repeat and need not run. The page shows what
@@ -16,25 +18,27 @@
  *
  * The structure (lifecycle, entry point, presses, texts) follows this
  * repository's vizualyse_cluster by Yousaf Khan, after Robert Nisipeanu's
- * apps; the picture's handling follows vizualyse_cast's QR code.
+ * apps.
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 const OnlineApp = require('oap-sdk/src/core/OnlineApp.js');
 const logging = require('oap-sdk/src/logging/logging');
 const { DmeLink } = require('./dme_link.js');
 const { MhdDme } = require('./mhd_dme.js');
 const { Settings, NAME_CHARS } = require('./settings.js');
 const { spell } = require('./speller.js');
-const { picture, tilesFor } = require('./pictures.js');
+const { Screen } = require('./screen.js');
 
 const logger = logging.getSDKLogger();
 
 const STATE_NAME = 'ST_OnlineApps_MhdControl';
 const SETTINGS_NAME = 'ST_OnlineApps_MhdControlSettings';
-const N = { status: 'mhdStatus', picture: 'mhdPicture', flap: 'mhdFlap', map: 'mhdMap', cooling: 'mhdCooling', settings: 'mhdSettings',
+/* the drawn page's states, and the buttons under it */
+const HOSTS = { embed: 'ST_OnlineApps_MhdControlEmbed', layer: 'ST_OnlineApps_MhdControlLayer' };
+const PROXIES = 9;
+const proxyName = (mode, i) => 'mhd' + (mode === 'embed' ? 'Embed' : 'Layer') + i;
+const N = { status: 'mhdStatus', flap: 'mhdFlap', map: 'mhdMap', cooling: 'mhdCooling', settings: 'mhdSettings',
     note: 'mhdSettingsNote', name1: 'mhdName1', name2: 'mhdName2', name3: 'mhdName3', name4: 'mhdName4', reset: 'mhdNamesReset' };
 const NAMES = [N.name1, N.name2, N.name3, N.name4];
 /* the drop-down's heading, long and, before "(...)", short: its column holds about 18 characters */
@@ -44,8 +48,8 @@ const NOTE = 'Press a map to give it a name (up to ' + NAME_CHARS + ' characters
 const PRESS_DEDUPE_MS = 400;
 const HIDE_SETTLE_MS = 1500;            // a state gone this long with no other of ours: the page was left
 const ROW_CHARS = 90;
-const PICTURE_PREFIX = 'mhd_';
-const PICTURE_TRIES = 5;               // then the page goes without
+const RENDERER_WAIT_MS = 1500;          // at start: how long the renderer may take to answer before the list shows
+const CONTROLLER = 'de.bmw.infotainment.controlelements.FrontCCU';
 
 function oneRow(line) {
     const flat = String(line || '').replace(/\s+/g, ' ');
@@ -57,11 +61,6 @@ function isTrue(raw) {
     return raw === true || raw === 'true' || raw === 1 || raw === '1';
 }
 
-/* The HMI reads the picture as another user: a folder of ours it can open. */
-function pictureDir() {
-    return process.env.MHD_PICTURE_DIR || '/dev/shm/mhd_control_' + (process.getuid ? process.getuid() : 0);
-}
-
 class MhdControlApp extends OnlineApp {
     constructor() {
         super();
@@ -69,6 +68,7 @@ class MhdControlApp extends OnlineApp {
         this._settingsState = null;
         this._components = {};
         this._actionById = {};
+        this._focusById = {};
         this._lastPress = {};
         this._written = {};
         this._visible = false;
@@ -76,7 +76,10 @@ class MhdControlApp extends OnlineApp {
         this._statesShown = {};
         this._hideTimer = null;
         this._spelling = false;
-        this._picture = { key: null, file: null, count: 0, failed: 0, chain: Promise.resolve() };
+        this._ui = 'list';                  // 'list', 'embed' or 'layer': what shows
+        this._screen = null;
+        this._entryUuid = null;
+        this._proxyShown = {};
         this._shutdownPromise = null;
         this._settings = new Settings(logger);
         this._link = null;
@@ -84,7 +87,7 @@ class MhdControlApp extends OnlineApp {
         this._note = NOTE;
 
         this.on('initialized', () => {
-            this._appInitialized()
+            Promise.resolve().then(() => this._appInitialized())
                 .catch((err) => logger.error('mhd_control init failed: ' + (err && err.message)));
         });
         this.on('shutdown', (reason) => this._handleShutdown(reason));
@@ -105,8 +108,12 @@ class MhdControlApp extends OnlineApp {
         this._link = new DmeLink(require('oap-sdk/src/someip/someipBuilders'), logger);
         this._dme = new MhdDme(this._link, logger, { last: this._settings.last, saveLast: (last) => this._settings.saveLast(last) });
         this._dme.on('change', () => this._render());
-        this._clearPictures();
-        return this._setupRhmi()
+        this._screen = new Screen({ log: logger, proxies: PROXIES, model: () => this._model(), act: (act) => this._act(act),
+            proxy: (mode, i, label) => this._writeProxy(mode, i, label) });
+        this._screen.on('mode', (mode) => this._useUi(mode || 'list'));
+        return Promise.resolve()
+            .then(() => this._setupRhmi())
+            .then(() => this._rendererAnswer())
             .then(() => this._registerEntryPoints())
             .then(() => {
                 if (foregroundStart) this.registerActive();
@@ -114,6 +121,7 @@ class MhdControlApp extends OnlineApp {
             })
             .then(() => {
                 this._link.open();
+                this._watchController();
                 if (foregroundStart) {
                     this._sawForeground = true;
                     this._setVisible(true);
@@ -140,6 +148,25 @@ class MhdControlApp extends OnlineApp {
         names.forEach((name) => { this._components[name] = rhmi.getByName(name); });
         const missing = names.filter((name) => !this._components[name]);
         if (missing.length) return Promise.reject(new Error('uiDescription lacks ' + missing.join(', ')));
+        this._states = { list: this._state };
+        Object.keys(HOSTS).forEach((mode) => {
+            const state = this._states[mode] = rhmi.getByName(HOSTS[mode]);
+            if (!state) throw new Error('uiDescription lacks ' + HOSTS[mode]);
+            state.on('visible', (ev) => {
+                const visible = isTrue(ev && ev.visible);
+                if (mode === this._ui) this._screen.setShown(visible);
+                this._onStateVisible(mode, visible);
+            });
+            state.on('focus', (ev) => { if (mode === this._ui) this._screen.setFocused(isTrue(ev && ev.focus)); });
+            for (let i = 0; i < PROXIES; i++) {
+                const name = proxyName(mode, i), comp = this._components[name] = rhmi.getByName(name);
+                if (!comp) throw new Error('uiDescription lacks ' + name);
+                this._bind(name, () => { if (mode === this._ui) this._screen.proxyPress(i); });
+                const onFocus = (value) => { if (mode === this._ui) this._screen.proxyFocus(i, isTrue(value)); };
+                try { this._focusById[Number(comp.getId())] = onFocus; } catch (e) { /* its own event only */ }
+                comp.on('focus', (ev) => onFocus(ev && ev.value));
+            }
+        });
 
         /* a drop-down's choice comes only with its own action (ev.row); the HMI
          * has moved the shown choice already, the render puts the true one back */
@@ -151,13 +178,12 @@ class MhdControlApp extends OnlineApp {
         })));
         this._bind(N.settings, () => this._openSettings());
         NAMES.forEach((name, map) => this._bind(name, () => this._rename(map)));
-        this._bind(N.reset, () => {
-            this._note = this._settings.resetNames() ? 'All names cleared.' : 'Cleared, but it could not be saved.';
-            this._namesChanged();
-        });
+        this._bind(N.reset, () => this._clearNames());
         rhmi.on('userEvent', (ev) => {
             const entry = ev && ev.eventType === 'ACTION' && this._actionById[Number(ev.sourceId)];
             if (entry) this._press(entry.name, entry.handler);
+            const focus = ev && ev.eventType === 'FOCUS' && this._focusById[Number(ev.sourceId)];
+            if (focus) focus((ev.parameterMap || {})[0]);
         });
         rhmi.on('applicationStackChanged', (stack) => {
             const keys = stack && typeof stack === 'object' ? Object.keys(stack) : [];
@@ -172,12 +198,12 @@ class MhdControlApp extends OnlineApp {
         rhmi.on('restoreHmi', () => {
             logger.info('RESTORE_HMI: re-pushing page content');
             this._written = {};
-            this._picture.key = null;
+            this._proxyShown = {};
             this._render();
         });
-        [this._state, this._settingsState].forEach((state, i) => state.on('visible', (event) => this._onStateVisible(i, isTrue(event && event.visible))));
-        return Promise.resolve(this._state.updateResources())
-            .then(() => Promise.resolve(this._settingsState.updateResources && this._settingsState.updateResources()))
+        [this._state, this._settingsState].forEach((state, i) => state.on('visible', (event) => this._onStateVisible(i ? 'settings' : 'list', isTrue(event && event.visible))));
+        return [this._state, this._settingsState, this._states.embed, this._states.layer]
+            .reduce((p, state) => p.then(() => state.updateResources()), Promise.resolve())
             .then(() => {
                 logger.info('page ready: ' + names.length + ' components found');
                 this._render();
@@ -208,7 +234,10 @@ class MhdControlApp extends OnlineApp {
         if (!ours) return Promise.reject(new Error('no entry point handed over by the manager'));
         const description = ours.getDescription();
         return ours.init()
-            .then(() => this.rhmiApplication.mapEntryState(description.uuid, this._state))
+            .then(() => {
+                this._entryUuid = description.uuid;
+                return this.rhmiApplication.mapEntryState(description.uuid, this._states[this._ui]);
+            })
             .then(() => Promise.resolve()
                 .then(() => ours.entryPoint.setText(description.textId))
                 .then(() => (description.icon ? ours.entryPoint.setIcon(description.icon) : undefined))
@@ -225,6 +254,46 @@ class MhdControlApp extends OnlineApp {
             .catch((err) => logger.warn('openEntryState failed: ' + (err && err.message)));
     }
 
+    /* ---- which page ---- */
+    /* At start the renderer's answer decides the first page. */
+    _rendererAnswer() {
+        return new Promise((resolve) => {
+            const timer = setTimeout(resolve, RENDERER_WAIT_MS);
+            const done = () => { clearTimeout(timer); resolve(); };
+            this._screen.once('mode', done);
+            this._screen.gpu.once('ready', () => setImmediate(done));
+            this._screen.connect();
+        });
+    }
+
+    /* The tile opens ui's state from now on; on the screen, it moves there now. */
+    _useUi(ui) {
+        if (ui === this._ui || this._shutdownPromise) return;
+        logger.info('page: ' + ui);
+        this._ui = ui;
+        this._written = {};
+        this._proxyShown = {};
+        this._render();
+        if (!this._entryUuid) return;
+        const state = this._states[ui];
+        Promise.resolve(this.rhmiApplication.mapEntryState(this._entryUuid, state))
+            .then(() => (this._visible ? this.rhmiApplication.openState(state) : undefined))
+            .catch((err) => logger.warn('page ' + ui + ': ' + (err && err.message)));
+    }
+
+    /* The controller for the page drawn in our own state (screen.js frontCcu). */
+    _watchController() {
+        let proxy = null;
+        Promise.resolve()
+            .then(() => require('oap-sdk/src/someip/someipBuilders').buildTypedProxy(CONTROLLER, '1'))
+            .then((p) => { proxy = p; return p.init(); })
+            .then(() => (proxy.waitUntilAvailable ? proxy.waitUntilAvailable() : undefined))
+            .then(() => proxy.statusRotaryEncoderState.subscribe((s) => {
+                try { this._screen.frontCcu(s); } catch (err) { logger.warn('controller: ' + err.message); }
+            }))
+            .catch((err) => logger.warn('controller not read: ' + (err && err.message)));
+    }
+
     /* ---- visibility ---- */
     _onStateVisible(i, visible) {
         this._statesShown[i] = visible;
@@ -232,11 +301,13 @@ class MhdControlApp extends OnlineApp {
         if (visible) {
             this._sawForeground = true;
             this._setVisible(true);
-        } else if (!this._statesShown[0] && !this._statesShown[1]) {
+        } else if (!this._anyShown()) {
             /* between our two states, both are gone for a moment */
             this._hideTimer = setTimeout(() => this._setVisible(false), HIDE_SETTLE_MS);
         }
     }
+
+    _anyShown() { return Object.keys(this._statesShown).some((k) => this._statesShown[k]); }
 
     _setVisible(visible) {
         /* the HMI's speller over the page: we are still in use */
@@ -244,6 +315,7 @@ class MhdControlApp extends OnlineApp {
         this._visible = visible;
         logger.info('app ' + (visible ? 'visible' : 'hidden'));
         if (this._dme) { if (visible) this._dme.show(); else this._dme.hide(); }
+        if (visible && this._screen) this._screen.reset();
         this._reportVisibilityStatus(visible);
     }
 
@@ -253,6 +325,29 @@ class MhdControlApp extends OnlineApp {
             : [this.unregisterHmiVisible(), this.registerInactive()];
         reports.forEach((report) => Promise.resolve(report).catch((err) =>
             logger.warn('app status report failed: ' + (err && err.message))));
+    }
+
+    /* ---- the drawn page ---- */
+    _model() {
+        const dme = this._dme, naming = this._screen && this._screen.section === 'configure' && this._note !== NOTE;
+        return { names: this._settings.names, map: dme.map, flap: dme.flap, cooling: dme.cooling, busy: dme.busy,
+            status: naming ? { text: this._note, bad: false } : { text: dme.statusText(), bad: dme.trouble() } };
+    }
+
+    _act(act) {
+        if (act.do === 'set') this._choose(act.kind, act.value);
+        else if (act.do === 'rename') this._rename(act.map);
+        else if (act.do === 'clear') this._clearNames();
+    }
+
+    /* The invisible button under item i; label null: none there. */
+    _writeProxy(mode, i, label) {
+        const name = proxyName(mode, i), comp = this._components[name];
+        if (label !== null) this._write(name, label);
+        const shown = label !== null;
+        if (this._proxyShown[name] === shown) return;
+        this._proxyShown[name] = shown;
+        Promise.resolve().then(() => comp.setVisible(shown)).catch((err) => logger.warn(name + ': ' + (err && err.message)));
     }
 
     /* ---- what the rows do ---- */
@@ -274,24 +369,30 @@ class MhdControlApp extends OnlineApp {
     _rename(map) {
         if (this._spelling) return;
         this._spelling = true;
+        this._screen.suspend(true);
         spell(this, 'Name for map ' + (map + 1)).then((text) => {
             if (text === null) return;
             const kept = this._settings.rename(map, text);
             this._note = !kept ? 'Named, but it could not be saved.'
-                : this._settings.names[map] ? 'Saved: ' + this._settings.label(map) : 'Map ' + (map + 1) + ' has no name now.';
+                : this._settings.names[map] ? 'Saved: map ' + (map + 1) + ' is now ' + this._settings.names[map] + '.' : 'Map ' + (map + 1) + ' has no name now.';
         }).catch((err) => {
             logger.warn('speller: ' + (err && err.message));
             this._note = 'The keyboard did not open. Try again.';
         }).then(() => {
             this._spelling = false;
+            this._screen.suspend(false);
             this._namesChanged();
             /* HOME pressed on the speller: no state of ours came back */
             clearTimeout(this._hideTimer);
             this._hideTimer = setTimeout(() => {
-                const seen = Object.keys(this._statesShown).length > 0;
-                if (seen && !this._statesShown[0] && !this._statesShown[1]) this._setVisible(false);
+                if (Object.keys(this._statesShown).length && !this._anyShown()) this._setVisible(false);
             }, HIDE_SETTLE_MS);
         });
+    }
+
+    _clearNames() {
+        this._note = this._settings.resetNames() ? 'All names cleared.' : 'Cleared, but it could not be saved.';
+        this._namesChanged();
     }
 
     _namesChanged() {
@@ -326,60 +427,15 @@ class MhdControlApp extends OnlineApp {
     _render() {
         if (!this._state || this._shutdownPromise) return;
         const dme = this._dme;
+        if (this._screen) this._screen.render();
         this._write(N.status, dme.statusText());
         NAMES.forEach((name, map) => {
             const label = this._settings.label(map);
             this._put('item:' + map, label, N.map, () => this._components[N.map].setValue(map, 'ItemText', label, 'Text'));
-            this._write(name, label);
+            this._write(name, 'Map ' + (map + 1) + (this._settings.names[map] ? ': ' + label : ''));
         });
         KINDS.forEach((kind) => this._writeDropDown(kind));
         this._write(N.note, this._note);
-        this._showPicture(tilesFor({ map: dme.map.value, cooling: dme.cooling.value, flap: dme.flap.value }));
-    }
-
-    /* A new file for each new picture (the HMI does not load a path again),
-     * the old one released once the new one shows. */
-    _showPicture(tiles) {
-        const p = this._picture, key = tiles.join(' '), rhmi = this.rhmiApplication;
-        if (p.key === key || p.failed >= PICTURE_TRIES) return;
-        p.key = key;
-        p.chain = p.chain.then(() => {
-            if (p.key !== key) return undefined;            // a newer one waits already
-            const bundle = rhmi.getResourceBundle(), old = p.file, dir = pictureDir();
-            if (!fs.existsSync(dir)) fs.mkdirSync(dir);
-            fs.chmodSync(dir, 0o755);
-            p.count++;
-            const file = path.join(dir, PICTURE_PREFIX + Date.now() + '_' + p.count + '.png');
-            fs.writeFileSync(file, picture(tiles));
-            fs.chmodSync(file, 0o644);
-            return Promise.resolve(bundle.createResourceHandles([file]))
-                .then(() => this._components[N.picture].setValue(0, 'Graphic', file, 'ResourceId'))
-                .then(() => rhmi.flush())
-                .then(() => {
-                    p.file = file;
-                    p.failed = 0;
-                    return old ? this._retirePicture(bundle, old) : undefined;
-                }, (err) => this._retirePicture(bundle, file).then(() => { throw err; }));
-        }).catch((err) => {
-            if (p.key === key) p.key = null;
-            p.failed++;
-            logger.warn('picture failed: ' + (err && err.message));
-        });
-    }
-
-    _retirePicture(bundle, file) {
-        return Promise.resolve()
-            .then(() => bundle.destroyResourceHandles([file]))
-            .catch((err) => logger.warn('picture handle ' + path.basename(file) + ': ' + (err && err.message)))
-            .then(() => { try { fs.unlinkSync(file); } catch (e) { /* gone already */ } });
-    }
-
-    /* pictures an earlier run left behind */
-    _clearPictures() {
-        try {
-            const dir = pictureDir();
-            fs.readdirSync(dir).filter((f) => f.startsWith(PICTURE_PREFIX)).forEach((f) => fs.unlinkSync(path.join(dir, f)));
-        } catch (e) { /* no folder yet */ }
     }
 
     /* ---- shutdown ---- */
@@ -390,9 +446,8 @@ class MhdControlApp extends OnlineApp {
         clearTimeout(this._hideTimer);
         if (this._dme) this._dme.stop();
         if (this._link) this._link.stop();
-        const bundle = this.rhmiApplication && this.rhmiApplication.getResourceBundle();
+        if (this._screen) this._screen.close();
         this._shutdownPromise = Promise.resolve()
-            .then(() => (this._picture.file && bundle ? this._retirePicture(bundle, this._picture.file) : undefined))
             .then(() => this.destroyBundles().catch((err) => logger.info('destroyBundles: ' + (err && err.message))))
             .then(() => process.exit(0));
         return this._shutdownPromise;

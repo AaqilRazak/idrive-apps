@@ -32,7 +32,9 @@ const TASU_INSTANCE = 'SystemFunctionsInternalTasuInst1';
 const CDS = 'de.bmw.infotainment.vehicle.CDS';
 const DME = 0x12, TESTER = 0xF2;
 const NATIVE_MS = 12000, RETRY_MS = 30000, PENDING_MS = 10000;
-const BUSY_RETRIES = 4;
+/* The transport turns requests away while busy with others'. Short steps (0.1 s, 0.2 s, ... 1.2 s: 8 s in all) find a gap
+ * where 1, 2, 3 and 4 s met a busy moment each time (Paget96-Garage's finding on a 330i, 2026-12-23). */
+const BUSY_RETRIES = 12, BUSY_STEP_MS = 100;
 
 const ALLOWED = [
     /^2F010[0-3]$/,                                 // engine map 1..4
@@ -99,7 +101,7 @@ class DmeLink extends EventEmitter {
         super();
         this.builders = builders;
         this.log = log;
-        this.busyMs = (opts && opts.busyMs) || 1000;
+        this.busyMs = (opts && opts.busyMs) || BUSY_STEP_MS;
         this.up = false;
         this.failed = false;                // the diagnostic interface could not be set up (tried again)
         this._tasu = null;

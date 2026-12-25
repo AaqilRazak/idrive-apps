@@ -74,7 +74,8 @@ class Settings {
         return this._save();
     }
 
-    label(map) { return 'Map ' + (map + 1) + (this.names[map] ? ' - ' + this.names[map] : ''); }
+    /* its name, or "Map n" */
+    label(map) { return this.names[map] || 'Map ' + (map + 1); }
 }
 
 module.exports = { Settings, cleanName, NAME_CHARS };

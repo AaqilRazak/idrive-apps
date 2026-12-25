@@ -3,9 +3,9 @@
 **MHD Control**, an iDrive 7 app for a car tuned with MHD+: the exhaust
 flap, the engine map (with your own names) and max cooling on one page.
 
-![A mock-up of the page, the open map list and the names](docs/preview.png)
+![The four pages: map, exhaust flap, max cooling, map names](docs/preview.png)
 
-*(A mock-up drawn on a computer with the app's own pictures, not a photo.)*
+*(Drawn by the real renderer on a computer, not a photo of the car.)*
 
 ## Why another one
 
@@ -20,28 +20,39 @@ Config, disarm its exhaust flap (or remove it) before using this one.
 
 ## The page
 
-| Row | What it does |
+Sections on the left, the chosen one's picture and state in the middle, its
+choices on the right.
+
+| Section | What it does |
 |---|---|
-| status | what happened, or what is wrong |
-| picture | the engine computer with its map, the cooling fan, the exhaust with its flap: as they are now |
+| Map | engine map 1 to 4, by your names |
 | Exhaust flap | Stock, Always open, Always closed |
-| Engine map | Map 1 to 4, with your names |
 | Max cooling | Off, On. On only with the engine running |
-| Settings | a name for each map (the car's keyboard, up to 24 characters), or clear them all |
+| Configure | a name for each map (the car's keyboard, up to 24 characters), or clear them all |
 
-The page shows what the engine computer reports, not what was pressed: a
-refused choice goes back. After a row's name:
+A named map goes by its name alone (`STOCK`, not `MAP 1`); its slot number
+stays beside it. Touch works everywhere. With the controller: turn to move
+the white frame, push to choose, tilt right and left between the columns.
 
-- nothing: read just now, or confirmed by the engine computer
-- `(last read)`: it is not answering now (the ignition is off)
-- `(last set)`: this software cannot be read; it is what was set here last,
-  and the steering wheel's menu may have changed it since
-- `(unknown)`: not known. Max cooling always starts so: there is no known
-  way to read it
+It shows what the engine computer reports, not what was pressed: a refused
+choice goes back. The grey line says where the setting comes from:
+
+- `read from the engine computer`: just now
+- `as last read, no answer now`: the ignition is off
+- `taken by the engine computer`: it confirmed the command
+- `as last set here`: this software cannot be read, and the steering
+  wheel's menu may have changed it since
+- max cooling cannot be read back at all: it shows what you set here, and
+  `NOT SET` each time the app starts
 
 While the page shows it reads the flap and the map every 5 s, so a change
 made on the steering wheel appears. It stops when the page is left, and
-after 10 minutes without a press.
+after 10 minutes without a choice.
+
+The page is drawn by [mgu-render](https://github.com/robertnisipeanu/mgu-store/tree/main/native/mgu-render),
+the renderer the Store uses; the Store installs it with the app. Until it
+answers, or should it stop, the app shows a plain list with the same
+choices.
 
 ## What it sends
 
@@ -61,14 +72,17 @@ every request byte for byte; nothing else can leave the app.
 
 ## Not known yet
 
-Tested against a simulated engine computer and head unit only, **not in a car**.
-To look at first:
+What others saw in a car: the map switch works on MHD (cauliflowermossgrape's
+and IterioDev's own cars), and the flap command works and holds while driving on
+a G80 ([IterioDev/car-apps issue 3](https://github.com/IterioDev/car-apps/issues/3)).
+
+This app itself is tested against a simulated engine computer, head unit and
+renderer only, **not in a car**. To look at first:
 
 1. That the flap setting survives switching the ignition off, and a night.
    MHD documents that for the map; for the flap it is expected, not
    confirmed. The page tells: open it after a cold start.
-2. The picture's size on the page (the same way of showing one is proven
-   only with a square QR code).
+2. The drawn page: touch and the controller.
 3. Max cooling on: the value `01` is by analogy, its capture was damaged.
 4. MHD+ itself opens an always-closed flap above a load of its choosing.
 5. The check engine light flashes on a map change: that is MHD's signal.
@@ -79,18 +93,22 @@ Its lines in the app log start with `MHDC`.
 
 | | |
 |---|---|
-| `src/mhd_control.js` | the app: the page, presses, settings, the picture |
+| `src/mhd_control.js` | the app: its pages, presses, names |
+| `src/screen.js` | the drawn page on the screen: the renderer, touch, the controller |
+| `src/ui.js` | the drawn page's layout |
+| `src/art.js`, `src/png.js` | its pictures and fonts, made by `tools/draw.js` from `tools/art/scene.html` |
+| `src/mgu_render_client.js` | mgu-render's client, a copy |
 | `src/dme_link.js` | the way to the engine computer, and the engine speed |
 | `src/mhd_dme.js` | MHD+'s settings: set once, read back |
 | `src/settings.js` | the names and what was set last, in the app's data folder |
 | `src/speller.js` | the HMI's keyboard |
-| `src/pictures.js`, `src/tiles.js` | the picture; the tiles are made by `tools/draw.js` |
 
 ```sh
 node tools/test_dme.js                      # the control against a simulated engine computer
-node tools/test_page.js                     # the whole app against a fake head unit
-node tools/make_page.js mhd_control@0.1.0   # after a change of the page
-node tools/draw.js                          # after a change of a drawing (needs Chrome)
+node tools/test_page.js                     # the package, and the app without the renderer
+node tools/test_screen.js                   # the drawn page: touch, the controller, the renderer going and coming
+node tools/make_page.js mhd_control@0.2.0   # after a change of the page
+node tools/draw.js <dev>                    # after a change of a drawing (needs Chrome, three.js, the font)
 node tools/build.js                         # the source package
 ```
 
@@ -101,8 +119,12 @@ node tools/build.js                         # the source package
   [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT)
 - reaching the diagnostic service from a source package: grabandrey's
   [idrive-apps](https://github.com/grabandrey/idrive-apps) (MIT)
-- the keyboard: Robert Nisipeanu's
+- the keyboard, the renderer's client and how a drawn page takes touch and the
+  controller: Robert Nisipeanu's
   [mgu-store](https://github.com/robertnisipeanu/mgu-store) (GPL-3.0)
+- the pause between tries on a busy diagnostic link:
+  [Paget96-Garage](https://github.com/Paget96/Paget96-Garage)'s finding
+- the font: Barlow Semi Condensed, by The Barlow Project Authors (SIL OFL 1.1)
 - the app's structure: this repository's Cluster themes and Cast, by Yousaf
   Khan (GPL-3.0-or-later)
 

@@ -46,6 +46,7 @@ node apps/vizualyse_cast/tools/test_page.js   # the page against a fake HMI and 
 node apps/vizualyse_moonlight/tools/test_page.js
 node apps/mhd_control/tools/test_dme.js       # MHD Control against a simulated engine computer
 node apps/mhd_control/tools/test_page.js
+node apps/mhd_control/tools/test_screen.js
 sh native/vizualyse-moonlight/build.sh                 # moonlight-core (Docker), its mapping test, ffmpeg
 sh native/vizualyse-moonlight/test/run_sunshine_test.sh # against a real Sunshine, Node 8 (Docker)
 node release/test/release_test.js

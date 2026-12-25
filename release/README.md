@@ -50,7 +50,7 @@ publishes the catalog when only that changed.
 | `vizualyse_cast` (app) | `build: "unit"`, `requires: {"vizualyse-cast": …}`, `uninstallable`, `mguHmi: ["ID7"]` (`apps/vizualyse_cast/release.json`) |
 | `vizualyse-steam` (tool) | `requires: {"mgu-deploy": "0.7.0", "mgu-python": …, "mgu-render": …}`, `uninstallable`, `mguHmi: ["ID7"]`, `internet` + uid 12996; ships `runtime.tgz`, `proton.tgz`, `prefix.tgz` (~410 MB) (`native/vizualyse-steam/component.json`) |
 | `vizualyse_steam` (app) | `build: "unit"`, `requires: {"vizualyse-steam": …}`, `uninstallable`, `mguHmi: ["ID7"]` (`apps/vizualyse_steam/release.json`) |
-| `mhd_control` (app) | `build: "unit"`, no `requires`, `uninstallable`, `mguHmi: ["ID7"]` (`apps/mhd_control/release.json`) |
+| `mhd_control` (app) | `build: "unit"`, `requires: {"mgu-render": …}`, `uninstallable`, `mguHmi: ["ID7"]` (`apps/mhd_control/release.json`) |
 
 New app ids start with `vizualyse_` (`APP_ID_PREFIX` in release.js), except those listed in `release/repo.json`.
 

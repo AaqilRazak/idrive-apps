@@ -76,6 +76,14 @@
       "attributes": {
         "statusEngineSpeed2": "rs"
       }
+    },
+    "de.bmw.infotainment.controlelements.FrontCCU": {
+      "instances": [
+        "1"
+      ],
+      "attributes": {
+        "statusRotaryEncoderState": "rs"
+      }
     }
   },
   "services": {

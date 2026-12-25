@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Aaqil Razak -->
+<!-- The app's pictures, modelled here and rendered with three.js (tools/draw.js). -->
+<meta charset="utf-8">
+<style>@font-face{font-family:B;src:url(/font/BarlowSemiCondensed-BoldItalic.ttf)}</style>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<pre id="out"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+const W = 640, H = 330, SS = 2;
+await document.fonts.load('80px B');
+const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+gl.setSize(W * SS, H * SS, false);
+gl.toneMapping = THREE.ACESFilmicToneMapping;
+gl.shadowMap.enabled = true;
+gl.shadowMap.type = THREE.PCFSoftShadowMap;
+const env = new THREE.PMREMGenerator(gl).fromScene(new RoomEnvironment(), 0.03).texture;
+
+const mat = (color, metalness, roughness, more) => new THREE.MeshStandardMaterial(Object.assign({ color, metalness, roughness }, more));
+const ALU = mat(0xd9dce0, 0.75, 0.38), ALU2 = mat(0xb4b9bf, 0.8, 0.34), BLACK = mat(0x17191c, 0.1, 0.55), DARK = mat(0x07080a, 0.2, 0.8);
+const CHROME = mat(0xf2f4f6, 1, 0.12), STEEL = mat(0x9aa0a6, 1, 0.34, { side: THREE.DoubleSide }), PIN = mat(0xe0b24a, 1, 0.3);
+const add = (g, geo, m, x, y, z, rx, ry, rz) => { const o = new THREE.Mesh(geo, m); o.position.set(x || 0, y || 0, z || 0); o.rotation.set(rx || 0, ry || 0, rz || 0); o.castShadow = o.receiveShadow = true; g.add(o); return o; };
+const box = (w, h, d, r) => (r ? new RoundedBoxGeometry(w, h, d, 4, r) : new THREE.BoxGeometry(w, h, d));
+
+function plate(text) {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
+    const x = c.getContext('2d');
+    x.fillStyle = '#141618'; x.fillRect(0, 0, 1024, 256);
+    x.fillStyle = '#e4121f'; x.fillRect(0, 214, 1024, 42);
+    x.fillStyle = '#fff'; x.font = '170px B'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 512, 112);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, metalness: 0.1 });
+}
+
+function ecu() {
+    const g = new THREE.Group();
+    add(g, box(6.4, 0.5, 4.4, 0.12), ALU2, 0, 0.25, 0);                      // flange
+    add(g, box(5.8, 0.75, 3.9, 0.16), ALU, 0, 0.75, 0);                      // cover
+    for (const [x, z] of [[-3.35, -1.7], [-3.35, 1.7], [3.35, -1.7], [3.35, 1.7]]) {
+        add(g, new THREE.CylinderGeometry(0.42, 0.42, 0.34, 40), ALU2, x, 0.2, z);
+        add(g, new THREE.CylinderGeometry(0.24, 0.24, 0.16, 6), CHROME, x, 0.44, z);
+    }
+    for (let i = 0; i < 13; i++) add(g, box(0.13, 0.42, 1.62, 0.05), ALU, -2.5 + i * 0.417, 1.28, -0.9);   // cooling fins
+    add(g, box(5.1, 0.1, 1.3, 0.04), ALU2, 0, 1.13, 0.98);
+    const p = add(g, box(3.6, 0.04, 0.9), [BLACK, BLACK, plate('AAQIL'), BLACK, BLACK, BLACK], -0.55, 1.2, 0.98); p.castShadow = false;
+    add(g, new THREE.CylinderGeometry(0.2, 0.2, 0.09, 32), ALU, 1.85, 1.2, 0.98);
+    for (const x of [-1.72, 0.15, 2.02]) {                                    // connectors
+        add(g, box(1.66, 0.86, 0.95, 0.1), BLACK, x, 0.62, 2.3);
+        add(g, box(1.42, 0.62, 0.1), DARK, x, 0.62, 2.76);
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 8; c++) add(g, box(0.07, 0.07, 0.12), PIN, x - 0.58 + c * 0.166, 0.44 + r * 0.18, 2.78);
+        add(g, box(0.5, 0.12, 0.5, 0.03), BLACK, x, 1.1, 2.4);
+    }
+    g.rotation.y = 0.5;
+    return { g, cam: [0, 5.6, 9.2], at: [0.1, 0.32, 0.15], fov: 32 };
+}
+
+const pipe = (pts, r, m) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 80, r, 48), m);
+function glow(stops) {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    const x = c.getContext('2d'), r = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+    stops.forEach(([t, col]) => r.addColorStop(t, col)); x.fillStyle = r; x.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function exhaust(state) {
+    const g = new THREE.Group(), open = state === 'open', stock = state === 'stock';
+    const lathe = (p, m) => new THREE.Mesh(new THREE.LatheGeometry(p.map(([r, y]) => new THREE.Vector2(r, y)), 128), m);
+    for (const x of [-1.5, 1.5]) {
+        const t = new THREE.Group(); t.position.x = x; g.add(t);
+        /* polished outside with a rolled lip; sooty steel inside */
+        const out = lathe([[1.17, -4.2], [1.18, -1.2], [1.25, 0.8], [1.3, 1.25], [1.33, 1.4], [1.3, 1.5], [1.23, 1.47], [1.2, 1.36]], mat(0xeceff2, 1, 0.13, { side: THREE.DoubleSide }));
+        out.rotation.x = Math.PI / 2; out.castShadow = true; t.add(out);
+        const inside = lathe([[1.2, 1.37], [1.16, 0.6], [1.12, -2.2]], mat(0x3a3d41, 0.85, 0.5, { side: THREE.DoubleSide, envMapIntensity: 0.45 }));
+        inside.rotation.x = Math.PI / 2; inside.receiveShadow = true; t.add(inside);
+        add(t, new THREE.TorusGeometry(1.2, 0.05, 16, 96), mat(0x4a63d8, 1, 0.22), 0, 0, -0.62);         // the weld's heat rings
+        add(t, new THREE.TorusGeometry(1.195, 0.04, 16, 96), mat(0xb98038, 1, 0.25), 0, 0, -0.8);
+        const heat = open ? [[0, '#ffe9b8'], [0.3, '#ff9a3a'], [0.68, '#f23a10'], [1, '#5e0d04']] : stock ? [[0, '#8a2a0c'], [0.6, '#3a0c05'], [1, '#0c0302']] : [[0, '#050505'], [1, '#020202']];
+        const back = new THREE.Mesh(new THREE.CircleGeometry(1.12, 72), new THREE.MeshBasicMaterial({ map: glow(heat), toneMapped: false })); back.position.z = -1.7; t.add(back);
+        if (open || stock) { const l = new THREE.PointLight(0xff4a12, open ? 16 : 4, 5, 1.6); l.position.set(0, 0, -1.25); t.add(l); }
+        const flap = new THREE.Group(); flap.position.z = 0.18; flap.rotation.x = open ? 1.47 : stock ? 0.86 : 0.05; t.add(flap);
+        add(flap, new THREE.CylinderGeometry(1.1, 1.1, 0.075, 80), mat(0xc9ced3, 0.95, 0.36), 0, 0, 0, Math.PI / 2);
+        add(flap, new THREE.CylinderGeometry(0.09, 0.09, 2.24, 24), CHROME, 0, 0, 0.05, 0, 0, Math.PI / 2);
+        for (const s of [-0.42, 0.42]) add(flap, new THREE.CylinderGeometry(0.1, 0.1, 0.1, 6), CHROME, s, 0, 0.15, Math.PI / 2);
+    }
+    g.rotation.set(0.03, -0.3, 0);
+    return { g, cam: [0, 1.0, 11], at: [0.2, -0.02, 0], fov: 19.6, rim: 0.5 };
+}
+
+function fan(on) {
+    const g = new THREE.Group();
+    for (let i = 0; i < 40; i++) add(g, box(0.05, 4.5, 0.4), mat(0x5a6067, 0.9, 0.4), -2.93 + i * 0.15, 0, -0.75);       // the radiator
+    for (const y of [-2.35, 2.35]) add(g, box(6.3, 0.35, 0.65, 0.1), BLACK, 0, y, -0.7);
+    const s = new THREE.Shape(); s.moveTo(-3.05, -2.35); s.lineTo(3.05, -2.35); s.lineTo(3.05, 2.35); s.lineTo(-3.05, 2.35); s.closePath();
+    const hole = new THREE.Path(); hole.absarc(0, 0, 2.12, 0, Math.PI * 2, true); s.holes.push(hole);
+    add(g, new THREE.ExtrudeGeometry(s, { depth: 0.28, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.05, curveSegments: 72 }), mat(0x24272b, 0.35, 0.42), 0, 0, -0.35);
+    const ring = on ? new THREE.MeshBasicMaterial({ color: 0x58c8ff }) : CHROME;
+    add(g, new THREE.TorusGeometry(2.13, on ? 0.055 : 0.05, 20, 120), ring, 0, 0, 0.02).castShadow = false;
+    const blade = new THREE.Shape(); blade.moveTo(0.42, -0.24); blade.bezierCurveTo(0.95, -0.62, 1.6, -0.62, 2.0, -0.16); blade.bezierCurveTo(2.06, 0.1, 2.02, 0.36, 1.9, 0.6); blade.bezierCurveTo(1.45, 0.26, 0.95, 0.2, 0.44, 0.3); blade.closePath();
+    const bm = on ? mat(0x9fdcff, 0.5, 0.3, { emissive: 0x0f6fb4, emissiveIntensity: 0.75 }) : mat(0x7d848b, 0.75, 0.36);
+    for (let i = 0; i < 9; i++) {
+        const h = new THREE.Group(); h.rotation.z = i * Math.PI * 2 / 9; g.add(h);
+        const b = add(h, new THREE.ExtrudeGeometry(blade, { depth: 0.05, bevelEnabled: true, bevelSize: 0.02, bevelThickness: 0.02 }), bm, 0, 0, 0.0); b.rotation.x = -0.5;
+    }
+    add(g, new THREE.CylinderGeometry(0.55, 0.6, 0.42, 64), BLACK, 0, 0, 0.12, Math.PI / 2);
+    add(g, new THREE.CylinderGeometry(0.4, 0.4, 0.05, 64), on ? ring : ALU2, 0, 0, 0.34, Math.PI / 2);
+    add(g, new THREE.CylinderGeometry(0.33, 0.33, 0.06, 64), BLACK, 0, 0, 0.36, Math.PI / 2);
+    if (on) { const l = new THREE.PointLight(0x39b4ff, 30, 9); l.position.set(0, 0, 1.6); g.add(l); }
+    g.rotation.set(-0.12, -0.5, 0);
+    return { g, cam: [0, 0.5, 12.4], at: [0.1, -0.02, -0.2], fov: 27, rim: 0.35 };
+}
+
+function shot(o) {
+    const scene = new THREE.Scene(); scene.environment = env; scene.environmentIntensity = 0.75; scene.add(o.g);
+    const key = new THREE.DirectionalLight(0xffffff, 2.6); key.position.set(-4, 8, 6); key.castShadow = true; key.shadow.mapSize.set(4096, 4096); key.shadow.radius = 5; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
+    Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 }); scene.add(key);
+    const rim = new THREE.DirectionalLight(0xff2a2a, o.rim === undefined ? 1.3 : o.rim); rim.position.set(6, 2, -5); scene.add(rim);
+    const cam = new THREE.PerspectiveCamera(o.fov, W / H, 0.1, 60); cam.position.set(...o.cam); cam.lookAt(...o.at);
+    gl.render(scene, cam);
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(gl.domElement, 0, 0, W, H);
+    return c.toDataURL('image/png');
+}
+
+/* glyph atlases: alpha of white text, one row per line, with each glyph's place and advance */
+const FONTS = { small: ['600', 25], item: ['600', 32], title: ['700', 27], big: ['700', 58], logo: ['i', 60] };
+async function fonts() {
+    const files = { 600: 'SemiBold', 700: 'Bold', i: 'BoldItalic' }, out = {};
+    for (const k of Object.keys(files)) { const f = new FontFace('F' + k, `url(/font/BarlowSemiCondensed-${files[k]}.ttf)`); await f.load(); document.fonts.add(f); }
+    for (const name of Object.keys(FONTS)) {
+        const [face, size] = FONTS[name], aw = 1024, pad = 3, m = document.createElement('canvas').getContext('2d'); m.font = `${size}px F${face}`;
+        const asc = Math.ceil(size * 0.82), h = Math.ceil(size * 1.08); let x = pad, y = pad; const glyphs = [];
+        for (let c = 32; c < 127; c++) {
+            const t = m.measureText(String.fromCharCode(c)), l = Math.ceil(t.actualBoundingBoxLeft) + 1, w = l + Math.ceil(t.actualBoundingBoxRight) + 1;
+            if (x + w + pad > aw) { x = pad; y += h + pad * 2; }
+            glyphs.push([x, y, w, l, Math.round(t.width * 100) / 100]); x += w + pad * 2;
+        }
+        const c = document.createElement('canvas'); c.width = aw; c.height = y + h + pad; const g = c.getContext('2d'); g.font = m.font; g.fillStyle = '#fff';
+        glyphs.forEach((q, i) => g.fillText(String.fromCharCode(32 + i), q[0] + q[3], q[1] + asc));
+        out[name] = { size, h, asc, cap: Math.round(m.measureText('H').actualBoundingBoxAscent * 100) / 100, glyphs, atlas: c.toDataURL('image/png') };
+    }
+    return out;
+}
+const o = { w: W, h: H, fonts: await fonts(), pictures: { ecu: shot(ecu()), flap_stock: shot(exhaust('stock')), flap_open: shot(exhaust('open')), flap_closed: shot(exhaust('closed')), fan_off: shot(fan(false)), fan_on: shot(fan(true)) } };
+document.getElementById('out').textContent = 'BEGIN' + JSON.stringify(o) + 'END';
+</script>

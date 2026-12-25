@@ -8,12 +8,13 @@ const path = require('path');
 const T = process.argv[2];
 const NOTICE = '<!-- SPDX-License-Identifier: GPL-3.0-or-later -->\n<!-- Copyright (C) 2026 Aaqil Razak -->\n';
 const LABEL = ['label', 'LT_Label_1Row', 0], BUTTON = ['button', 'LT_Button_1Row', 3];
-const PICTURE = ['label', 'LT_Label_1Graphic_Scalable', 0], DROP_DOWN = ['dropDownMenu', 'LT_DropDownMenu_1Row_2Col3070', 3];
-/* id, state name, parent state, title id and name, [id, kind, name, first text, a drop-down's items] */
+const DROP_DOWN = ['dropDownMenu', 'LT_DropDownMenu_1Row_2Col3070', 3];
+/* the buttons under the drawn page (src/mhd_control.js PROXIES): the HMI's focus moves over them */
+const proxies = (first, name) => Array.from({ length: 9 }, (_, i) => [first + i, BUTTON, name + i, '']);
+/* id, state name, (widget,) parent state, title id and name, [id, kind, name, first text, a drop-down's items] */
 const STATES = [
     { id: 1, name: 'ST_OnlineApps_MhdControl', title: [10, 'mhdTitle', 'SID_MHD_TITLE'], list: [
         [20, LABEL, 'mhdStatus', 'Connecting to the engine computer...'],
-        [21, PICTURE, 'mhdPicture', null],
         [30, DROP_DOWN, 'mhdFlap', 'Exhaust flap', ['Stock', 'Always open', 'Always closed']],
         [31, DROP_DOWN, 'mhdMap', 'Engine map', ['Map 1', 'Map 2', 'Map 3', 'Map 4']],
         [32, DROP_DOWN, 'mhdCooling', 'Max cooling', ['Off', 'On']],
@@ -28,13 +29,16 @@ const STATES = [
         [55, BUTTON, 'mhdName4', 'Map 4'],
         [56, BUTTON, 'mhdNamesReset', 'Clear all names'],
     ] },
+    /* the drawn page: inside a page of the renderer's template, or on a layer over an ordinary one */
+    { id: 3, name: 'ST_OnlineApps_MhdControlEmbed', widget: 'LT_State_A4A_WelcomeApp', title: [60, 'mhdEmbedTitle', 'SID_MHD_TITLE'], list: proxies(61, 'mhdEmbed') },
+    { id: 4, name: 'ST_OnlineApps_MhdControlLayer', title: [80, 'mhdLayerTitle', 'SID_MHD_TITLE'], list: proxies(81, 'mhdLayer') },
 ];
 const prop = (id, value, pad) => `${pad}<property id="${id}" value="${value}"/>\n`;
 let xml = '<?xml version="1.0" encoding="UTF-8"?>\n' + NOTICE + '<application>\n';
 const containers = {};
 STATES.forEach((s) => {
     const p = ' '.repeat(16), visible = { Visible: { value: 1, type: 'UInt' } };
-    xml += `    <container id="${s.id}" type="state" widget="LT_State_Wide">\n` + (s.parent ? prop(9, s.parent, ' '.repeat(8)) : '') +
+    xml += `    <container id="${s.id}" type="state" widget="${s.widget || 'LT_State_Wide'}">\n` + (s.parent ? prop(9, s.parent, ' '.repeat(8)) : '') +
         `        <layoutGroup id="${99 + s.id}" name="Titlebar">\n            <component id="${s.title[0]}" type="title">\n${prop(2, 1, p)}            </component>\n        </layoutGroup>\n` +
         `        <layoutGroup id="${199 + s.id}" name="List">\n${prop(3, 1, ' '.repeat(12))}`;
     const components = {};
@@ -46,7 +50,7 @@ STATES.forEach((s) => {
             c.cells = { HeaderText: { value: text, type: 'Text' }, SelectedItem: { value: 0, type: 'UInt' } };
             c.rows = items.map((t) => ({ ItemText: { value: t, type: 'Text' } }));
         } else {
-            c.rows = [text === null ? {} : { Text: { value: text, type: 'Text' } }];
+            c.rows = [{ Text: { value: text, type: 'Text' } }];
         }
         components[id] = c;
     });
