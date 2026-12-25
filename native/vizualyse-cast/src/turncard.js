@@ -8,10 +8,10 @@
  *   "error <why>\n"                    it could not (then it ends)
  *   "card <compact> <w> <h>\n" + w*h*4 bytes of RGBA   a new manoeuvre's card
  *   "none\n"                           no manoeuvre
- *   "state <guiding> <provider> <nav_view> <hook>\n"
+ *   "state <guiding> <provider> <nav_view> <hook> <screens>\n"
  *
  * Events: 'ready'; 'card' (w, h, rgba Buffer); 'none'; 'state' ({ guiding,
- * provider, navView }); 'down' (why, stopped) once it has ended, ready or not
+ * provider, navView, screens }); 'down' (why, stopped) once it has ended, ready or not
  * (stopped: by stop(), not a failure). One
  * process at a time; start() again after 'down'. Its stdin is held open:
  * closing it (stop(), or this process ending) ends it. */
@@ -138,7 +138,7 @@ class TurnCard extends EventEmitter {
             if (!(cw > 0 && ch > 0 && cw * ch * 4 <= MAX_CARD)) return this._garbled('a card of ' + w[2] + 'x' + w[3]);
             this.need = { w: cw, h: ch, bytes: cw * ch * 4 };
         } else if (w[0] === 'state' && w.length >= 4) {
-            this.emit('state', { guiding: Number(w[1]), provider: Number(w[2]), navView: Number(w[3]) });
+            this.emit('state', { guiding: Number(w[1]), provider: Number(w[2]), navView: Number(w[3]), screens: Number(w[5]) || 0 });
         } else {
             this._garbled('"' + line.slice(0, 60) + '"');
         }

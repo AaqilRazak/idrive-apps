@@ -11,6 +11,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include <vector>
@@ -368,7 +369,11 @@ void GuidanceLink::on_availability(bool up)
         if (up)
             up_since_ = std::chrono::steady_clock::now();
         else
+        {
             card_.clear_box();   /* no box: nothing to hold either */
+            boxes_.clear();
+            screens_.store(0);
+        }
     }
     log_info("guidance: the navigation's route box %s", up ? "offered" : "gone");
     wake();
@@ -519,6 +524,12 @@ void GuidanceLink::on_guiding(const std::shared_ptr<vsomeip::message> &msg, bool
         else
             card_.set_state(v);
         now = card_.guiding();
+        if (was == 1 && now == 0) {   /* no other screen's box outlives the route */
+            for (auto &b : boxes_)
+                if (b.first != kClusterRouteBox)
+                    b.second = Maneuver();
+            card_.set_box(boxes_.count(kClusterRouteBox) ? boxes_[kClusterRouteBox] : Maneuver(), steady_ms());
+        }
         guiding_.store(now);
         bmw_route_.store(card_.bmw_route());
         arrival_.guiding(was, now);
@@ -573,11 +584,27 @@ void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
     const std::shared_ptr<vsomeip::payload> pl = msg ? msg->get_payload() : nullptr;
     if (!pl)
         return;
+    /* Cast to cluster's: every screen's box, not the cluster's alone. BMW
+     * keeps that one empty with its Central display area Off or Assisted
+     * Driving View, while the other screens (the HUD, the centre) go on. The
+     * card has the cluster's while it has a manoeuvre, else the HUD's, else
+     * the first other's. */
+    std::map<std::string, Maneuver> news;
     std::vector<RouteBoxEvent> events;
-    if (!parse_route_box(pl->get_data(), pl->get_length(), kClusterRouteBox, &events))
-        return;   /* about other screens only */
-    Maneuver m;
-    const bool whole = route_box_maneuver(events, &m);
+    std::vector<std::string> names = route_box_screens(pl->get_data(), pl->get_length());
+    if (std::find(names.begin(), names.end(), kClusterRouteBox) == names.end())
+        names.push_back(kClusterRouteBox);
+    for (const std::string &name : names) {
+        std::vector<RouteBoxEvent> e;
+        Maneuver one;
+        if (!parse_route_box(pl->get_data(), pl->get_length(), name, &e))
+            continue;
+        if (route_box_maneuver(e, &one))   /* else mid-rebuild: that box keeps what it had */
+            news[name] = one;
+        if (events.empty() || events.front().kind == kRouteBoxEmpty)
+            events = e;
+    }
+    std::string said;
     {
         std::lock_guard<std::mutex> lock(mutex_);
         notifications_++;
@@ -591,9 +618,34 @@ void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
                 logged_units_.size() + new_units_.size() < kMaxLogged)
                 new_units_.insert(e.unit);
         }
-        /* the list mid-rebuild: the box keeps what it had */
-        if (whole)
-            card_.set_box(m, steady_ms());
+        for (const auto &b : news)
+            if (boxes_.count(b.first) || boxes_.size() < 16)
+                boxes_[b.first] = b.second;
+        screens_.store((int)boxes_.size());
+        const Maneuver *pick = nullptr;
+        int best = 0;
+        std::string source;
+        for (const auto &b : boxes_) {
+            said += (said.empty() ? "" : ", ") + b.first + (b.second.kind != Maneuver::None ? " (a turn)" : " (empty)");
+            const int rank = b.second.kind == Maneuver::None                   ? 0
+                             : b.first == kClusterRouteBox                      ? 3
+                             : b.first.find("HU") != std::string::npos ? 2
+                                                                                : 1;
+            if (rank > best) {
+                best = rank;
+                pick = &b.second;
+                source = b.first;
+            }
+        }
+        if (pick)
+            said += "; the card has " + source + "'s";
+        if (!news.empty())
+            card_.set_box(pick ? *pick : Maneuver(), steady_ms());
+    }
+    if (said != boxes_said_ && boxes_logged_ < 40) {
+        boxes_said_ = said;
+        boxes_logged_++;
+        log_info("guidance: route boxes: %s", said.c_str());
     }
     wake();
 }

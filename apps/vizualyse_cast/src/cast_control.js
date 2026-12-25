@@ -181,7 +181,9 @@ class CastControl extends EventEmitter {
     perfText() {
         if (!this.status) return 'Experimental performance mode: -';
         if (!this.hasPerf()) return 'Experimental performance mode: needs Cast to cluster 0.4.2';
-        return 'Experimental performance mode: ' + (this.perfMode() ? 'on' : 'off');
+        /* the pictures the phone sends (Cast 0.4.8): how many a second, the longest wait */
+        const r = this.perfMode() && this.status.perf.rate;
+        return 'Experimental performance mode: ' + (this.perfMode() ? 'on' : 'off') + (r ? ' - ' + r.fps + ' fps, longest gap ' + r.gap + ' ms' : '');
     }
     /* Cast to cluster 0.4.5: the directions card (status.card: { style,
      * active, shown, why }) */

@@ -340,6 +340,9 @@ async function main() {
     st = Object.assign({}, st, { perf: { on: true, note: null } });
     control.broadcast();
     await until('perf on text', () => byName.castPerfMode.text === 'Experimental performance mode: on');
+    st = Object.assign({}, st, { perf: { on: true, note: null, rate: { fps: 16, gap: 90 } } });
+    control.broadcast();
+    await until('perf rate text', () => byName.castPerfMode.text === 'Experimental performance mode: on - 16 fps, longest gap 90 ms');
     await sleep(450);
     byName.castPerfMode.emit('action');
     await until('perfMode off sent', () => received.some((c) => c.cmd === 'perfMode' && c.on === false));

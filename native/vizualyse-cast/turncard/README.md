@@ -9,10 +9,12 @@ December 2026 update), so one card looks the same in all of them.
 The reading and the drawing are Robert Nisipeanu's, from
 [idrive-apps](https://github.com/robertnisipeanu/idrive-apps)
 `native/waze-on-cluster/src` (and `native/cluster-render/src/log.*`), copied
-unchanged into `woc/` at the commit `woc/VERSION` names. `main.cpp` only runs
+into `woc/` at the commit `woc/VERSION` names, with one change (marked "Cast to
+cluster's" in `route_box.*` and `guidance_link.*`, 0.4.8): every screen's route
+box is read, and the card has another's while the cluster's is empty. `main.cpp` only runs
 them and hands the pictures to `src/turncard.js` on stdout (its protocol is
 in both files). To take a newer version, copy the same files at a later
-commit, write it into `woc/VERSION`, rebuild and run the tests.
+commit, make that change again, write it into `woc/VERSION`, rebuild and run the tests.
 
 | Part | What | Licence |
 |---|---|---|

@@ -182,7 +182,7 @@
     if (document.activeElement !== $('cardCompact')) $('cardCompact').checked = cd2.style === 'compact';
     $('cardNote').textContent = cd2.style !== 'compact' ? "(at the bottom, in place of the app's own)" :
       cd2.active ? '(showing)' : "(the app's own for now" + (cd2.why ? ': ' + cd2.why : '') + ')';
-    $('perfNote').textContent = pf.on ? '(' + (pf.packed ? 'packed upload' : 'exact upload') + (pf.note ? '; ' + pf.note : '') + ')' : '';
+    $('perfNote').textContent = pf.on ? '(' + (pf.packed ? 'packed upload' : 'exact upload') + (pf.rate ? '; ' + pf.rate.fps + ' pictures a second, longest gap ' + pf.rate.gap + ' ms' : '') + (pf.note ? '; ' + pf.note : '') + ')' : '';
     $('sub').textContent = 'Uplink ' + s.uplink + ' · renderer ' + s.render;
     $('dot').className = 'dot ' + s.state;
     var names = {}; (s.outputs || []).forEach(function (o) { names[o.id] = o.title; });

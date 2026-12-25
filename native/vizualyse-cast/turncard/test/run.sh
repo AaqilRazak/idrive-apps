@@ -13,13 +13,14 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN=${1:-$HERE/../../build/cast-turncard}
 CACHE=${CAST_VSOMEIP_CACHE:-$HOME/.cache/cast-vsomeip}
-mkdir -p "$CACHE/ctx" "$CACHE/t"
+mkdir -p "$CACHE/ctx"
 [ -d "$CACHE/src" ] || git clone -q --depth 1 -b 3.1.37.1 https://github.com/COVESA/vsomeip "$CACHE/src"
 BASE=cast-turncard-build:$(cksum < "$HERE/../image/Dockerfile" | cut -d' ' -f1)
 printf 'FROM %s\nRUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cmake libboost-system-dev libboost-thread-dev libboost-filesystem-dev\n' "$BASE" > "$CACHE/ctx/Dockerfile"
 docker build -q --platform linux/amd64 -t cast-vsomeip-test "$CACHE/ctx" >/dev/null
-rm -rf "$CACHE/t"; mkdir -p "$CACHE/t"; cp "$BIN" "$CACHE/t/cast-turncard"
-docker run --rm --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$CACHE:/v" cast-vsomeip-test sh -euc '
+CAR=${CAR:-cluster}   # or other: the turn in another screen's box (car.cpp)
+mkdir -p "$CACHE/t-$CAR"; cp "$BIN" "$CACHE/t-$CAR/cast-turncard"
+docker run --rm -e CAR="$CAR" --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$CACHE:/v" cast-vsomeip-test sh -euc '
     if [ ! -e /v/inst/lib/libvsomeip3.so.3 ]; then
         mkdir -p /v/b; cd /v/b; cmake ../src -DCMAKE_INSTALL_PREFIX=/v/inst >/v/cmake.log 2>&1; make -j4 install >/v/make.log 2>&1
     fi
@@ -32,8 +33,8 @@ docker run --rm --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$CACHE:/v" cast-
     echo "{\"unicast\":\"127.0.0.1\",\"logging\":{\"level\":\"info\",\"console\":\"true\",\"dlt\":\"false\"},\"routing\":\"car\",\"file-permissions\":{\"permissions-uds\":\"0660\"},\"service-discovery\":{\"enable\":\"false\"}}" > /etc/vsomeip/vsomeip.json
     sg mgu_someip /tmp/car >/tmp/car.log 2>&1 &
     sleep 3; chmod 1777 /tmp
-    (sleep 16) | timeout 25 /v/t/cast-turncard >/tmp/out 2>/tmp/err || true
+    (sleep 16) | timeout 25 "/v/t-$CAR/cast-turncard" >/tmp/out 2>/tmp/err || true
     stray=$(grep -a -c "\[info\]\|\[warning\]\|\[error\]" /tmp/out || true)
-    if grep -a -q "^card 1 360 34" /tmp/out && [ "$stray" = 0 ]; then echo "ok   a card from the car, nothing stray on its channel"
-    else echo "FAIL no card, or $stray stray lines"; tail -20 /tmp/err; exit 1; fi
+    if grep -a -q "^card 1 360 34" /tmp/out && [ "$stray" = 0 ]; then echo "ok   ($CAR) a card from the car, nothing stray on its channel"; grep "route boxes" /tmp/err | tail -1
+    else grep "route boxes" /tmp/err || true; echo "FAIL ($CAR) no card, or $stray stray lines"; tail -20 /tmp/err; exit 1; fi
 '

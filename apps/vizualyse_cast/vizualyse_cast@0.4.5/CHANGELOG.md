@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5
+
+- The performance mode's row shows how many map pictures a second the phone
+  sends, and the longest wait between two. Needs Cast to cluster 0.4.8
+  (required).
+
 ## 0.4.4
 
 - The "Smoother map" row is gone (Cast to cluster 0.4.6 drops the option).

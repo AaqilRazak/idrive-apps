@@ -86,6 +86,10 @@ struct RouteBoxEvent {
  * shows (no events, or empty slots only: no manoeuvre). */
 bool parse_route_box(const uint8_t *p, size_t n, const std::string &screen, std::vector<RouteBoxEvent> *out);
 
+/* Cast to cluster's: the names of the screens in an event 0x8002 payload, in
+ * order: each string that is a plain name with a screen's header after it. */
+std::vector<std::string> route_box_screens(const uint8_t *p, size_t n);
+
 /* The events of a list of the route's events, as ProjectedModeGuiding
  * (0xFB35) addEventsOnRoute and updateEventsOnRoute carry it: a u32 of its
  * bytes, then the same unions, at most 64. false: shorter than its length

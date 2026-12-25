@@ -24,13 +24,14 @@
  *   "card <compact> <w> <h>\n" + w*h*4 bytes of straight-alpha RGBA
  *                                     the card for a new manoeuvre
  *   "none\n"                          no manoeuvre: no card
- *   "state <guiding> <provider> <nav_view> <hook>\n"
+ *   "state <guiding> <provider> <nav_view> <hook> <screens>\n"
  *                                     every 5 s and on a change: the
  *                                     navigation guides (1, 0, -1 not known),
  *                                     who guides (0 none, 1 CarPlay, 2 Android
  *                                     Auto, -1), the cluster's navigation view
  *                                     (0 off, 1 route preview, 2 map view,
- *                                     3 assisted driving view, -1)
+ *                                     3 assisted driving view, -1), and how
+ *                                     many screens' route boxes have come
  * stderr: the log. stdin closed (Cast gone): it ends. */
 #include <errno.h>
 #include <fcntl.h>
@@ -219,7 +220,7 @@ int main(int argc, char **argv)
             }
         }
         const std::string state = "state " + std::to_string(link.guiding()) + " " + std::to_string(link.provider()) + " " +
-                                  std::to_string(link.nav_view()) + " " + (link.on_hook() ? "1" : "0") + "\n";
+                                  std::to_string(link.nav_view()) + " " + (link.on_hook() ? "1" : "0") + " " + std::to_string(link.screens()) + "\n";
         const int64_t now = now_ms();
         if (state != last_state || state_at < 0 || now - state_at >= 5000) {
             if (!line(state))

@@ -189,6 +189,7 @@ nothing is lost, then what it gains:
 | Change | Safety | Nothing lost | Gain |
 |---|---|---|---|
 | No ffmpeg `fps` filter; every decoded frame once (`-fps_mode passthrough`), the layer at 30 on the map (15 on the HUD as before) | cluster-render writes only the newest frame at the layer's rate and its governor keeps the cluster link within its cap whatever comes in | the same picture; `test/carplay_test.js` checks every frame | raw H.264 has no timestamps: ffmpeg numbered frames at 25 a second and `fps` dropped a third of a 30 fps stream unevenly (and duplicated a slower one), a frame late. Now the newest real frame, evenly |
+| Each picture's end marked on its way into ffmpeg (`src/feed.js`), the raw writer on one thread (0.4.8) | a picture cut by a wrong mark is noticed: the connection starts again with a keyframe, and the wait before a mark doubles (4 to 32 ms, then none) | byte for byte the same pictures (`test/feed_test.js`) | two pictures' delay less, and their spacing as the phone sent it |
 | ffmpeg makes the renderer's atlas (extractplanes, hstack, vstack) | ffmpeg filters only | byte for byte the tool's own `atlas()` (tested, map and HUD) | no row copies or per-frame allocation in the tool (Node 8 on the head unit) |
 | cluster-render's `always_packed` (where its hello offers it) | upstream's own option (waze-on-cluster); a service without it ignores it | a little softer picture while it moves | about a third of the bytes per change: more frames fit the cap |
 | The CarPlay output you picked starts again by itself once hook111 is ready (car start, tool restart) | only the CarPlay picture, only what you picked last; not while another tool asks for the cluster | a Stop, a stream URL or the second screen off forgets it | no tap after a start |
@@ -212,6 +213,18 @@ after it goes); since 0.4.4 Cast's map layers send `yield: 0`, so the
 CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
+
+**0.4.8:** the performance mode shows each picture when it comes. Two were
+always held back: ffmpeg only knew a picture was whole once the next had begun
+(`src/feed.js` now marks its end), and its raw writer, on several threads, kept
+each until the next one (now one thread). With the kit's ffmpeg on an uneven
+16 fps stream: 231 ms from the phone's picture to ours before, 14 ms after
+(medians); the error in the time between two pictures 84 ms before, 9 ms after
+(95 %). The rate is still the phone's own (Google Maps about 16 a second); the
+list row and the phone page show it, with the longest wait. The compact card
+also takes the manoeuvre from another screen's route box when BMW keeps the
+cluster's empty (Central display area Off or Assisted Driving View): which
+screens have one on a car is not known yet, the reader's notes name them.
 
 **0.4.7:** the compact card's reader reaches the car: it runs with the HMI
 user's groups from `/etc/group` (`mgu_someip`, the vsomeip routing manager's,

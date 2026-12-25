@@ -45,6 +45,7 @@ const carplay = require('./carplay_screen.js');
 const { Bus } = require('./mqtt_bus.js');
 const { CastTouch } = require('./touch.js');
 const { TurnCard } = require('./turncard.js');
+const { Feed } = require('./feed.js');
 
 const HERE = __dirname;
 const STATE_DIR = process.env.CAST_STATE || '/var/opt/vizualyse-cast/state';
@@ -334,6 +335,7 @@ function stopPlayer(why, keepPaused) {
     if (!p) return;
     player = null;
     p.stopped = why;
+    if (p.feed) p.feed.close();   /* its port is the next run's */
     syncTurnCard();   /* the compact card goes with the map */
     try { p.ff.kill('SIGTERM'); } catch (e) { /* gone */ }
     setTimeout(() => { try { p.ff.kill('SIGKILL'); } catch (e) { /* gone */ } }, 3000);
@@ -383,7 +385,7 @@ function play(opts) {
     const args = ['-nostdin', '-hide_banner', '-loglevel', 'warning', '-threads', '3'];
     if (cp) {
         /* live: no -re; the hook connects to this listener */
-        args.push.apply(args, carplay.inputArgs(carplay.state().port));
+        args.push.apply(args, perf ? carplay.perfInputArgs() : carplay.inputArgs(carplay.state().port));
         args.push.apply(args, perf ? carplay.perfOutputArgs(opts.output, fr) : carplay.outputArgs(opts.output, fr));
         if (preview) args.push.apply(args, carplay.previewArgs());
     } else {
@@ -404,9 +406,18 @@ function play(opts) {
 
     const env = Object.assign({}, process.env, { http_proxy: 'http://127.0.0.1:' + PROXY_PORT, https_proxy: 'http://127.0.0.1:' + PROXY_PORT });
     /* fd 3: the sound; fd 4: the CarPlay preview */
-    const ff = spawn(FFMPEG, args, { env: env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
+    const ff = spawn(FFMPEG, args, { env: env, stdio: [perf ? 'pipe' : 'ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
     const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf };
     player = p;
+    if (perf) {
+        p.feed = new Feed(carplay.state().port, ff.stdin, feedIdle, log);
+        p.feed.on('cut', () => {
+            feedIdle = feedIdle * 2 > FEED_IDLE_MAX ? 0 : feedIdle * 2;
+            perfNoteSet('a picture came in parts: ' + (feedIdle ? 'its end taken after ' + feedIdle + ' ms' : 'ends not marked any more'));
+        });
+        ff.on('exit', () => p.feed.close());
+        ff.on('error', () => p.feed.close());
+    }
     log('play: ' + opts.shown + ' on ' + opts.output + (opts.audio ? ' with audio at ' + opts.volume + '%' : ' without audio') + (preview ? ', a preview for the touch screen' : '') +
         (perf ? ', performance mode (every frame, ' + o.fps + ' fps layer' + (fr && fr.mapUpdates ? ', map_updates, ' + o.w + 'x' + o.h : cr.alwaysPacked ? ', always_packed' : '') + ')' : ''));
     ff.on('error', (e) => { p.lastErr.push('ffmpeg: ' + e.message); log('ffmpeg: ' + e.message); });
@@ -469,6 +480,7 @@ function play(opts) {
                     if (have === size) {
                         have = 0;
                         cr.frame(p.video, frame, ++p.frames);
+                        noteFrame(p, Date.now());
                         if (p.frames === 1) { log('play: first frame'); updateQr(); }
                     }
                 }
@@ -561,7 +573,7 @@ function status() {
             display: c.display, wanted: c.wanted, size: c.size, switch: carplaySwitch(), cards: carplayCards(c), centre: carplayCentre(c), hudAlt: settings.carplayHudAlt,
             night: { now: c.night, car: c.nightCar, acked: c.nightAcked } },
         badge: { show: settings.showBadge, shown: settings.showBadge && !badge.hold, route: badge.route, why: badge.why, slot: badge.text },
-        perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote },
+        perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote, rate: frameRate(player, Date.now()) },
         card: cardStatus(Date.now()),
         outputs: Object.keys(OUTPUTS).filter((k) => k !== 'console' || consoleOut.available()).map((k) => ({ id: k, title: OUTPUTS[k].title })) }, s);
 }
@@ -841,7 +853,7 @@ function setShowBadge(on) {
 const CARD_X = 364, CARD_Y = 418, CARD_LINGER_MS = 5000, CARD_CONNECT_MS = 20000;
 const tc = {
     link: new TurnCard(TURNCARD, log), layer: null, w: 0, h: 0, shown: false, card: null,
-    state: { guiding: -1, provider: -1, navView: -1 }, readyAt: null, goneAt: null,
+    state: { guiding: -1, provider: -1, navView: -1, screens: 0 }, readyAt: null, goneAt: null,
     failures: 0, retryAt: 0, why: null, effective: false,
 };
 tc.link.on('ready', () => { tc.failures = 0; tc.why = null; tc.readyAt = Date.now(); log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
@@ -854,7 +866,7 @@ tc.link.on('down', (why, stopped) => {
         log('turncard: ' + why + '; the map app\'s own cards meanwhile, tried again in ' + Math.round((tc.retryAt - Date.now()) / 1000) + ' s');
     }
     tc.card = null;
-    tc.state = { guiding: -1, provider: -1, navView: -1 };
+    tc.state = { guiding: -1, provider: -1, navView: -1, screens: 0 };
     tc.readyAt = tc.goneAt = null;
     hideCard();
     syncTurnCard();
@@ -887,13 +899,13 @@ function cardBlocked(now) {
     if (!tc.link.ready) return tc.why ? 'reader: ' + tc.why : 'starting the reader';
     if (tc.card || (tc.goneAt !== null && now - tc.goneAt < CARD_LINGER_MS)) return null;
     const t = tc.state;
-    if (t.navView === 0) return 'cluster view Off (no route box)';
-    if (t.navView === 3) return 'cluster view Assisted Driving (no route box)';
+    if (t.navView === 0) return "car's Central display is Off: pick Map view";
+    if (t.navView === 3) return 'Central display: pick Map view, not Assisted';
     if (t.guiding === -1 && t.provider === -1 && t.navView === -1) {
         return now - tc.readyAt < CARD_CONNECT_MS ? 'connecting to the car' : 'no data from the car';
     }
     /* the navigation's state as it stands, to be read off the row */
-    return (t.guiding === 1 ? 'route, but no turns' : 'waiting for a route') + ' (' + [t.guiding, t.provider, t.navView].join('/') + ')';
+    return (t.guiding === 1 ? 'route, but no turns' : 'waiting for a route') + ' (' + [t.guiding, t.provider, t.navView, t.screens].join('/') + ')';
 }
 function syncTurnCard() {
     const now = Date.now(), reader = readerWanted(), want = cardWanted();
@@ -949,6 +961,8 @@ function setCardStyle(style) {
  * "Experimental performance mode"):
  *  - every decoded frame to the renderer, which writes the newest at up to
  *    PERF_FPS (no ffmpeg fps filter dropping frames on made-up timestamps);
+ *  - each picture decoded and sent on when it comes, not with the next one
+ *    (feed.js marks its end; the raw writer on one thread; 0.4.8);
  *  - ffmpeg makes the renderer's atlas (no row copies in the tool);
  *  - cluster-render's always_packed, where it offers it;
  *  - the CarPlay output the user last picked starts again by itself once
@@ -966,6 +980,25 @@ function setCardStyle(style) {
  *  - cluster-render's fresh_ms: back after giving way, a new frame first. */
 const STALL_MS = 5000, STALL_GAP_MS = 20000, PERF_FRESH_MS = 100;
 const RETAKE_AFTER_MS = 20000, RETAKE_GAP_MS = 60000, RETAKE_MAX = 3, RETAKE_SHOWN_MS = 10000;
+/* A picture's end is taken once nothing has come for this long (feed.js):
+ * longer after one that came in parts, then not at all (0). */
+const FEED_IDLE_MS = 4, FEED_IDLE_MAX = 32;
+let feedIdle = FEED_IDLE_MS;
+/* The pictures as they come, in whole windows of RATE_MS: a second, and the
+ * longest wait between two (ms). null: no window yet, or not lately (a map
+ * that stands still sends few). */
+const RATE_MS = 10000;
+function noteFrame(p, now) {
+    const r = p.rate || (p.rate = { from: now, last: now, n: -1, gap: 0, shown: null, at: 0 });
+    r.gap = Math.max(r.gap, now - r.last);
+    r.last = now;
+    if (now - r.from >= RATE_MS) {
+        r.shown = { fps: Math.round((r.n + 1) * 1000 / (now - r.from)), gap: r.gap };
+        r.at = r.from = now;
+        r.n = r.gap = 0;
+    } else r.n++;
+}
+function frameRate(p, now) { return p && p.rate && p.rate.shown && now - p.rate.at < 3 * RATE_MS ? p.rate.shown : null; }
 let perfNote = null;   /* the last thing the mode did, for the status */
 const mapTarget = { state: null, holder: null, reason: '', since: Date.now(), retakes: 0, lastRetake: -Infinity };
 let lastStallKill = -Infinity, lastResumeTry = -Infinity;

@@ -75,6 +75,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -130,6 +131,8 @@ public:
     /* The cluster's navigation view (cluster_nav_view.h), -1 not known.
      * Any thread. */
     int nav_view() const { return nav_view_.load(); }
+    /* Cast to cluster's: how many screens' route boxes have come. */
+    int screens() const { return screens_.load(); }
 
 private:
     void wake();
@@ -183,6 +186,10 @@ private:
     std::atomic<int> guiding_{-1};
     std::atomic<bool> bmw_route_{false};
     std::atomic<int> nav_view_{-1};
+    std::atomic<int> screens_{0};
+    std::map<std::string, Maneuver> boxes_;   /* each screen's manoeuvre; under mutex_ */
+    std::string boxes_said_;                  /* the screens last logged; vsomeip's thread */
+    int boxes_logged_ = 0;
     bool nav_view_logged_ = false;   /* on_nav_view's own */
 
     /* the hooks: on the main loop only */

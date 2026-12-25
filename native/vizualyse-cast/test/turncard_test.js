@@ -118,8 +118,8 @@ function server() {
     run(c, 'tc.link.ready = true; tc.link.emit("ready")');
     ok('ready, nothing heard from the car: the phone\'s cards stay', run(c, 'tc.effective') === false && run(c, 'sceneOpts("map").directions') === true &&
         run(c, 'cardBlocked(Date.now())') === 'connecting to the car' && run(c, 'cardBlocked(Date.now() + 20000)') === 'no data from the car');
-    run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2 })');
-    ok('a route, no card yet: the phone\'s cards stay, and why', run(c, 'tc.effective') === false && run(c, 'cardBlocked(Date.now())') === 'route, but no turns (1/1/2)');
+    run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2, screens: 3 })');
+    ok('a route, no card yet: the phone\'s cards stay, and why', run(c, 'tc.effective') === false && run(c, 'cardBlocked(Date.now())') === 'route, but no turns (1/1/2/3)');
     c.cardPx = card;
     run(c, 'tc.link.emit("card", 360, 34, cardPx)');
     ok('a card: the compact one stands in, the phone asked for the map alone (both its cards off)',
@@ -139,9 +139,9 @@ function server() {
 
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })');
     ok('the cluster\'s view Assisted Driving View: the phone\'s own cards again, and why',
-        run(c, 'tc.effective') === false && /Assisted Driving/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'sceneOpts("map").directions') === true);
+        run(c, 'tc.effective') === false && /pick Map view, not Assisted/.test(run(c, 'cardBlocked(Date.now())')) && run(c, 'sceneOpts("map").directions') === true);
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })');
-    ok('... Off: the same', run(c, 'tc.effective') === false && /view Off/.test(run(c, 'cardBlocked(Date.now())')));
+    ok('... Off: the same', run(c, 'tc.effective') === false && /is Off: pick Map view/.test(run(c, 'cardBlocked(Date.now())')));
 
     run(c, 'tc.link.emit("card", 360, 34, cardPx)');
     ok('... a card all the same: it stands in', run(c, 'tc.effective') === true);
@@ -194,7 +194,7 @@ function reasonsFit() {
     run(c, 'tc.link.proc = false; tc.link.emit("down", "cannot start (ENOENT)", false)'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.ready = true; tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
-    run(c, 'tc.link.emit("state", { guiding: 0, provider: -1, navView: -1 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    run(c, 'tc.link.emit("state", { guiding: 0, provider: -1, navView: -1, screens: 16 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     const prefix = "Directions card: compact, app's own for now - ".length;
     ok('every reason fits the iDrive row: ' + reasons.map((r) => r + ' (' + (prefix + r.length) + ')').join('; '),
         reasons.every((r) => typeof r === 'string' && prefix + r.length <= 90));

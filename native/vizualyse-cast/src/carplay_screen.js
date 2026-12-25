@@ -300,6 +300,12 @@ function inputArgs(port) {
         '-f', 'h264', '-i', 'tcp://127.0.0.1:' + (port || DEFAULT_PORT) + '?listen=1'];
 }
 
+/* The performance mode's (0.4.8): the same, from ffmpeg's stdin, where
+ * feed.js puts the hook's stream with each picture's end marked. */
+function perfInputArgs() {
+    return ['-flags', 'low_delay', '-probesize', '32768', '-analyzeduration', '0', '-f', 'h264', '-i', 'pipe:0'];
+}
+
 /* ffmpeg's video output for a target: whatever size the phone sends, fitted
  * into w x h (aspect kept, padded, never squeezed), at the target's rate,
  * I420 on stdout. */
@@ -341,12 +347,14 @@ function frameFor(output, opt) {
  *  - the renderer's 4:2:0 atlas made by ffmpeg (the Y plane, then each chroma
  *    row as its U half and its V half: extractplanes, hstack, vstack, one
  *    gray picture of w x 1.5h), byte for byte what server.js atlas() makes
- *    from I420 (test/carplay_test.js), so the tool copies no rows. */
+ *    from I420 (test/carplay_test.js), so the tool copies no rows;
+ *  - the raw writer on one thread (0.4.8): on more, ffmpeg's rawvideo
+ *    encoder keeps each frame until the next one. */
 function perfOutputArgs(output, fr) {
     fr = fr || frameFor(output);
     return ['-filter_complex', '[0:v:0]scale=' + fr.pw + ':' + fr.ph + ':force_original_aspect_ratio=decrease:flags=bilinear,' +
         'pad=' + fr.w + ':' + fr.h + ':-1:-1,format=yuv420p,extractplanes=y+u+v[y][u][v];[u][v]hstack=inputs=2[uv];' +
-        '[y][uv]vstack=inputs=2,format=gray[cast]', '-map', '[cast]', '-fps_mode', 'passthrough', '-f', 'rawvideo', 'pipe:1'];
+        '[y][uv]vstack=inputs=2,format=gray[cast]', '-map', '[cast]', '-fps_mode', 'passthrough', '-threads', '1', '-f', 'rawvideo', 'pipe:1'];
 }
 /* The layer's rate in that mode: the map at the phone's own 30 (cluster-render's
  * governor keeps the link within its cap whatever the rate); the HUD as it is
@@ -381,4 +389,4 @@ function switchState(o) {
     return { installed: true, on: saved === 'alt', saved: saved, pending: pending };
 }
 
-module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, outputArgs, perfOutputArgs, frameFor, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };
+module.exports = { TARGETS, RUN, VAR, ARM, MODES, VIEWS, VIEW_TITLES, DEFAULT_PORT, state, savedMode, setMode, switchState, drawFor, safeAreaFor, safeText, wantDisplay, wantView, sceneUrl, wantScene, sceneTaken, requestZoom, inputArgs, perfInputArgs, outputArgs, perfOutputArgs, frameFor, PERF_FPS, PREVIEW, previewArgs, readKv, displayText };

@@ -146,6 +146,30 @@ bool parse_route_box(const uint8_t *p, size_t n, const std::string &screen, std:
     return false;
 }
 
+std::vector<std::string> route_box_screens(const uint8_t *p, size_t n)
+{
+    std::vector<std::string> out;
+    if (!p)
+        return out;
+    size_t past = 0;   /* the events of the screen before: no names in there */
+    for (const Str &s : strings(p, n)) {
+        if (s.start < past || s.text.empty() || s.text.size() > 64 || out.size() >= 16)
+            continue;
+        bool name = true;
+        for (char c : s.text)
+            name = name && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-');
+        const size_t h = s.end;
+        if (!name || n - h < 17 || u32_at(p + h) > 2 || u32_at(p + h + 4) != 0 || u32_at(p + h + 8) != 0)
+            continue;
+        const uint32_t bytes = u32_at(p + h + 13);
+        if (bytes > n - h - 17)
+            continue;
+        out.push_back(s.text);
+        past = h + 17 + bytes;
+    }
+    return out;
+}
+
 bool parse_event_list(const uint8_t *p, size_t n, std::vector<RouteBoxEvent> *out)
 {
     out->clear();

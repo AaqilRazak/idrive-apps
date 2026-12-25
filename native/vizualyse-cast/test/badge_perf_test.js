@@ -157,5 +157,12 @@ const sa = require(path.join(__dirname, '..', 'src', 'carplay_screen.js')).safeA
 ok('the app\'s own directions card at the very top again (0.4.6): the safe area 340x435 from y 20, as before 0.4.4',
     sa && sa.y === 20 && sa.h === 435 && sa.w === 340 && sa.x === 322);
 
+{   /* the pictures' rate, for the list and the phone page */
+    const r = ctx();
+    run(r, 'var pl = { };');
+    for (let t = 0; t <= 10000; t += 62.5) { r.now = t; run(r, 'noteFrame(pl, ' + (t >= 5000 && t < 5062 ? t + 40 : t) + ')'); }
+    ok('the pictures\' rate over 10 s: 16 a second, the longest wait 103 ms', run(r, 'frameRate(pl, 10000).fps') === 16 && Math.round(run(r, 'frameRate(pl, 10000).gap')) === 103);
+    ok('... not told once it is old, or without a picture', run(r, 'frameRate(pl, 40000)') === null && run(r, 'frameRate(null, 0)') === null);
+}
 console.log(failed ? failed + ' FAILED' : 'all badge and performance mode tests passed');
 process.exit(failed ? 1 : 0);
