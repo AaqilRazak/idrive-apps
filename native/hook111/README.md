@@ -41,9 +41,18 @@ status means the phone answered it. Day / night follows the car's own
 `night_car=` and `night_acked=` are in the status, and
 `echo night > /run/hook111/night` (or `day`) forces it until removed.
 
+The phone's route guidance (0.1.7): the phone's iAP2 messages pass through
+the command call the hook already wraps (`iAPSendMessage`). RouteGuidanceUpdate
+(0x5201) and its manoeuvres (0x5202) are copied, one datagram each, to
+`/run/hook111/guide.sock` while something (vizualyse-cast 0.4.9) listens there.
+Only read, never waited for, never logged; no other message leaves. The status
+has `iap_seen`, `guide_seen`, `guide_sent` and `guide_errno`. It uses no
+function of the library the hook did not use before.
+
 ## Build and test
 
 ```sh
+gcc -o guide_test native/hook111/test/guide_test.c -ldl -lpthread   # Linux: the route guidance tap, no BMW code
 sh native/hook111/build.sh                     # build/libhook111.so, in image/Dockerfile (glibc 2.27)
 node release/release.js check hook111          # two clean kit builds, compared byte for byte
 re/run.sh harness-setup 20.40.2                # these sources in the unit's real library

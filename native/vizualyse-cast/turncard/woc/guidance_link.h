@@ -133,6 +133,14 @@ public:
     int nav_view() const { return nav_view_.load(); }
     /* Cast to cluster's: how many screens' route boxes have come. */
     int screens() const { return screens_.load(); }
+    /* Cast to cluster's: the car's time of day at now in minutes, advanced by
+     * ahead_s, in iDrive's format; "" while the clock is not known. */
+    std::string clock_in(int64_t now_ms, int64_t ahead_s)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const int sod = clock_.now(now_ms);
+        return sod < 0 ? std::string() : format_arrival((int)(((int64_t)sod + ahead_s) / 60 % 1440), arrival_.twelve_hour());
+    }
 
 private:
     void wake();
@@ -148,6 +156,9 @@ private:
     /* Logs a change of the arrival time's check (arrival.h); under mutex_. */
     void note_check();
     bool open_hook(std::string *err);
+    /* Cast to cluster's: the major version a service is offered with (another
+     * than expected on some head units), said once; expected when not known. */
+    uint8_t major_of(uint16_t service, uint16_t instance, uint8_t expected, const char *name);
     /* Takes the hooks' datagrams; on the main loop. */
     void read_hook(int64_t now);
 

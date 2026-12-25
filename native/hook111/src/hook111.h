@@ -79,6 +79,10 @@ void hook111_trial_dir(const char *dir);
 int hook111_mode(void);
 int hook111_fell_back(void);
 
+/* A socket the phone's iAP2 route guidance messages are copied to, one
+ * datagram each (hook111.c "route guidance"); unset, or no socket there: none. */
+void hook111_guide_socket(const char *path);
+
 /* The status file (<log dir>/status) gets these lines from the sink too. */
 #include <stdio.h>
 extern void (*hook111_status_extra)(FILE *f);
@@ -87,7 +91,8 @@ extern void (*hook111_status_extra)(FILE *f);
 struct hook111_stats { int setups_111, accepted, pump_rc, pump_done, enabled_features, info_records, teardowns, suggest_ui, commands_sent, keyframe_requests, logged, refusals,
     b_avcc, b_avcc_bytes, b_starts, b_stops, b_frames, sent_files, last_send_rc,
     idle_held, idle_rc, b_width, b_height, info_extra_a, info_extra_b, ui_sent, ui_rc, va_sent, zoom_sent,
-    ui_resent, ui_acks, ui_ack_rc, night_calls, night_sent, night_acks, night_ack_rc; long long b_frame_bytes; };
+    ui_resent, ui_acks, ui_ack_rc, night_calls, night_sent, night_acks, night_ack_rc,
+    iap_seen, guide_seen, guide_sent, guide_errno; long long b_frame_bytes; };
 extern volatile struct hook111_stats hook111_stats;
 
 #endif

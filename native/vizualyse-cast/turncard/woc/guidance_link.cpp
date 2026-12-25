@@ -233,8 +233,8 @@ bool GuidanceLink::start(std::string *err)
         kVehicleMajor, vsomeip::ANY_MINOR);
     app_->register_message_handler(kVehicle, kVehicleInstance, kUnits,
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_units(m); });
-    app_->request_service(kService, kInstance, kMajor, vsomeip::ANY_MINOR);
-    app_->request_service(kGuidance, kInstance, kGuidanceMajor, vsomeip::ANY_MINOR);
+    app_->request_service(kService, kInstance, vsomeip::ANY_MAJOR, vsomeip::ANY_MINOR);
+    app_->request_service(kGuidance, kInstance, vsomeip::ANY_MAJOR, vsomeip::ANY_MINOR);
     app_->request_service(kKombi, kKombiInstance, kKombiMajor, vsomeip::ANY_MINOR);
     app_->request_service(kVehicle, kVehicleInstance, kVehicleMajor, vsomeip::ANY_MINOR);
     std::shared_ptr<vsomeip::application> app = app_;
@@ -284,6 +284,19 @@ void GuidanceLink::stop()
     if (thread_.joinable())
         thread_.join();
     app_.reset();
+}
+
+uint8_t GuidanceLink::major_of(uint16_t service, uint16_t instance, uint8_t expected, const char *name)
+{
+    vsomeip::application::available_t found;
+    app_->are_available(found, service, instance);
+    const auto s = found.find(service);
+    if (s == found.end() || s->second.find(instance) == s->second.end() || s->second[instance].empty())
+        return expected;
+    const auto &majors = s->second[instance];
+    const uint8_t major = majors.count(expected) ? expected : majors.begin()->first;
+    log_info("guidance: %s is version %u%s", name, (unsigned)major, major == expected ? "" : ", not the one known");
+    return major;
 }
 
 bool GuidanceLink::open_hook(std::string *err)
@@ -714,17 +727,19 @@ bool GuidanceLink::take(Maneuver *m)
     }
     if (subscribe) {
         /* outside the lock: vsomeip may call the handlers from here */
+        const uint8_t major = major_of(kService, kInstance, kMajor, "the route box's service");
         app_->request_event(kService, kInstance, kEvent, std::set<vsomeip::eventgroup_t>{kGroup},
                             vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
-        app_->subscribe(kService, kInstance, kGroup, kMajor);
+        app_->subscribe(kService, kInstance, kGroup, major);
         log_info("guidance: asking for the route box, its service offered %lld s ago",
                  (long long)(kSettleMs / 1000));
     }
     if (guide_subscribe) {
+        const uint8_t major = major_of(kGuidance, kInstance, kGuidanceMajor, "the Guidance service");
         for (const auto &f : kGuidanceFields) {
             app_->request_event(kGuidance, kInstance, f.event, std::set<vsomeip::eventgroup_t>{f.group},
                                 vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
-            app_->subscribe(kGuidance, kInstance, f.group, kGuidanceMajor);
+            app_->subscribe(kGuidance, kInstance, f.group, major);
         }
         log_info("guidance: asking for whether the navigation guides and its arrival time, its Guidance service "
                  "offered %lld s ago",

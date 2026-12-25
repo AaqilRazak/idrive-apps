@@ -849,11 +849,14 @@ function setShowBadge(on) {
  * cardBlocked says why. A failed reader is tried again in 15 s, doubling to
  * 5 min. (0.4.5-0.4.6 took over as soon as the reader ran, and a reader the
  * car told nothing left the map with no card at all.)
+ * The manoeuvre is the phone's own (0.4.9: its route guidance, which hook111
+ * 0.1.7 copies to <run>/guide.sock) while the phone guides, else the route
+ * box's.
  * Only on the cluster map, never on the HUD. */
 const CARD_X = 364, CARD_Y = 418, CARD_LINGER_MS = 5000, CARD_CONNECT_MS = 20000;
 const tc = {
     link: new TurnCard(TURNCARD, log), layer: null, w: 0, h: 0, shown: false, card: null,
-    state: { guiding: -1, provider: -1, navView: -1, screens: 0 }, readyAt: null, goneAt: null,
+    state: { guiding: -1, provider: -1, navView: -1, screens: 0, phone: false, messages: '-' }, readyAt: null, goneAt: null, hook: { streaming: false, guide: null, iap: 0 },
     failures: 0, retryAt: 0, why: null, effective: false,
 };
 tc.link.on('ready', () => { tc.failures = 0; tc.why = null; tc.readyAt = Date.now(); log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
@@ -866,7 +869,7 @@ tc.link.on('down', (why, stopped) => {
         log('turncard: ' + why + '; the map app\'s own cards meanwhile, tried again in ' + Math.round((tc.retryAt - Date.now()) / 1000) + ' s');
     }
     tc.card = null;
-    tc.state = { guiding: -1, provider: -1, navView: -1, screens: 0 };
+    tc.state = { guiding: -1, provider: -1, navView: -1, screens: 0, phone: false, messages: '-' };
     tc.readyAt = tc.goneAt = null;
     hideCard();
     syncTurnCard();
@@ -882,13 +885,13 @@ tc.link.on('state', (st) => {
     syncTurnCard();
 });
 
-/* The reader runs while the CarPlay map plays on the cluster, and through
- * the second its ffmpeg takes to listen again (restartTimer); the card shows
- * only while it plays. */
+/* The reader runs as long as the compact card is chosen (0.4.9; before, only
+ * while the map played): the phone describes each manoeuvre once, so a reader
+ * started in the middle of a route would not know the ones to come. The card
+ * shows only while the map plays. Not before hook111's folder is there (its
+ * arm step makes it at each start): the phone's socket goes in it. */
 function readerWanted() {
-    if (settings.cardStyle !== 'compact' || !settings.enabled || stopping) return false;
-    const opts = player ? player.opts : restartTimer ? lastPlay : null;
-    return !!opts && opts.source === 'carplay' && opts.output === 'map';
+    return settings.cardStyle === 'compact' && settings.enabled && !stopping && fs.existsSync(carplay.RUN);
 }
 function cardWanted() {
     return readerWanted() && !!player && player.opts.source === 'carplay' && player.opts.output === 'map';
@@ -899,17 +902,19 @@ function cardBlocked(now) {
     if (!tc.link.ready) return tc.why ? 'reader: ' + tc.why : 'starting the reader';
     if (tc.card || (tc.goneAt !== null && now - tc.goneAt < CARD_LINGER_MS)) return null;
     const t = tc.state;
-    if (t.navView === 0) return "car's Central display is Off: pick Map view";
-    if (t.navView === 3) return 'Central display: pick Map view, not Assisted';
-    if (t.guiding === -1 && t.provider === -1 && t.navView === -1) {
-        return now - tc.readyAt < CARD_CONNECT_MS ? 'connecting to the car' : 'no data from the car';
-    }
-    /* the navigation's state as it stands, to be read off the row */
-    return (t.guiding === 1 ? 'route, but no turns' : 'waiting for a route') + ' (' + [t.guiding, t.provider, t.navView, t.screens].join('/') + ')';
+    const h = tc.hook;
+    if (h.streaming && h.guide === null) return 'update CarPlay cluster map to 0.1.7';
+    const car = [t.guiding, t.provider, t.navView, t.screens].join('/');
+    if (t.guiding === -1 && t.provider === -1 && t.navView === -1 && !h.iap && now - tc.readyAt < CARD_CONNECT_MS) return 'connecting to the car';
+    /* as it stands, to be read off the row: the car's (guiding, who guides,
+     * the cluster's view, the screens with a box) and the phone's (its
+     * guidance messages here, those hook111 saw, all it saw) */
+    return (t.guiding === 1 ? 'route, no turns' : 'no route yet') + ' car ' + car + ' ph ' + [t.messages, h.guide || 0, h.iap || 0].map((n) => Math.min(n, 999) || (n === '-' ? n : 0)).join('/');
 }
 function syncTurnCard() {
+    try { const h = carplay.state(); tc.hook = { streaming: h.streaming, guide: h.guide, iap: h.iap }; } catch (e) { /* as it was */ }
     const now = Date.now(), reader = readerWanted(), want = cardWanted();
-    if (reader && !tc.link.running() && now >= tc.retryAt) tc.link.start(['--compact']);
+    if (reader && !tc.link.running() && now >= tc.retryAt) tc.link.start(['--compact', '--phone', path.join(carplay.RUN, 'guide.sock')]);
     if (!reader && tc.link.running()) tc.link.stop();
     if (!reader) { tc.failures = 0; tc.retryAt = 0; tc.why = null; }
     const eff = want && !cardBlocked(now);

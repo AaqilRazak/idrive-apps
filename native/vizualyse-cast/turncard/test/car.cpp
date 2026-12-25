@@ -14,13 +14,15 @@
 using namespace woc; using namespace woc_test;
 int main(){
   /* CAR=other: Assisted Driving View, the cluster's box empty, the turn in another screen's */
+  /* CAR=older: the services in other versions than waze-on-cluster knows */
+  const bool older=getenv("CAR")&&std::string(getenv("CAR"))=="older"; const uint8_t box=older?4:5, gd=older?6:7;
   const bool other=getenv("CAR")&&std::string(getenv("CAR"))=="other";
   auto rt=vsomeip::runtime::get(); auto a=rt->create_application("car"); if(!a->init()) return 1;
   auto offer=[&](uint16_t s,uint16_t i,uint8_t maj,uint16_t ev,uint16_t g){
     a->offer_event(s,i,ev,std::set<vsomeip::eventgroup_t>{g},vsomeip::event_type_e::ET_FIELD,std::chrono::milliseconds::zero(),false,true,nullptr,vsomeip::reliability_type_e::RT_RELIABLE);
   };
-  offer(0xFB1B,0x80,5,0x8002,2); a->offer_service(0xFB1B,0x80,5,0);
-  offer(0xFB1A,0x80,7,0x8002,2); offer(0xFB1A,0x80,7,0x8015,0x15); a->offer_service(0xFB1A,0x80,7,0);
+  offer(0xFB1B,0x80,box,0x8002,2); a->offer_service(0xFB1B,0x80,box,0);
+  offer(0xFB1A,0x80,gd,0x8002,2); offer(0xFB1A,0x80,gd,0x8015,0x15); a->offer_service(0xFB1A,0x80,gd,0);
   offer(0xB51B,1,1,0x8037,1); a->offer_service(0xB51B,1,1,0);
   std::thread t([&]{ std::this_thread::sleep_for(std::chrono::seconds(2));
     auto put=[&](uint16_t s,uint16_t i,uint16_t e,std::vector<uint8_t> b){auto p=rt->create_payload(b); a->notify(s,i,e,p,true);};

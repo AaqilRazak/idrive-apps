@@ -194,6 +194,10 @@ function state(run) {
         uiAcked: st.ui_acked !== undefined ? st.ui_acked === '1' : null,
         /* day / night for the cluster (hook111 0.1.6+): what it is now (the night file, else the car's), what the car last said, the phone's answer */
         night: st.night && st.night !== 'none' ? st.night : null,
+        /* the phone's route guidance copied out (hook111 0.1.7+): how many
+         * messages were seen; null: an older hook111, which copies none */
+        guide: st.guide_seen !== undefined ? Number(st.guide_seen) : null,
+        iap: Number(st.iap_seen) || 0,   /* all the phone's iAP2 messages it saw */
         nightCar: st.night_car && st.night_car !== 'none' ? st.night_car : null,
         nightAcked: st.night_acked !== undefined ? st.night_acked === '1' : null,
         viewarea: st.viewarea !== undefined ? Number(st.viewarea) : null,

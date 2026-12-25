@@ -18,7 +18,7 @@ mkdir -p "$CACHE/ctx"
 BASE=cast-turncard-build:$(cksum < "$HERE/../image/Dockerfile" | cut -d' ' -f1)
 printf 'FROM %s\nRUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cmake libboost-system-dev libboost-thread-dev libboost-filesystem-dev\n' "$BASE" > "$CACHE/ctx/Dockerfile"
 docker build -q --platform linux/amd64 -t cast-vsomeip-test "$CACHE/ctx" >/dev/null
-CAR=${CAR:-cluster}   # or other: the turn in another screen's box (car.cpp)
+CAR=${CAR:-cluster}   # or other: the turn in another screen's box; older: other service versions (car.cpp)
 mkdir -p "$CACHE/t-$CAR"; cp "$BIN" "$CACHE/t-$CAR/cast-turncard"
 docker run --rm -e CAR="$CAR" --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$CACHE:/v" cast-vsomeip-test sh -euc '
     if [ ! -e /v/inst/lib/libvsomeip3.so.3 ]; then

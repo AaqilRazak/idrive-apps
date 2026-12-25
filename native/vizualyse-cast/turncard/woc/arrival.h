@@ -274,6 +274,8 @@ public:
     }
     const std::string &time() const { return time_; }
     const std::string &left() const { return left_; }
+    /* Cast to cluster's: iDrive's clock format, as last read. */
+    bool twelve_hour() const { return twelve_hour_; }
     /* The last check and the difference it found (check_arrival). */
     ArrivalCheck last_check() const { return check_; }
     int diff_s() const { return diff_s_; }

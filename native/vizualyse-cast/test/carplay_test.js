@@ -593,7 +593,7 @@ async function perfServer(cluster) {
         let active = false;
         for (let i = 0; i < 40 && !active; i++) { await sleep(100); st = JSON.parse((await get(PORT, '/api/status', token)).body); active = st.card.active && st.card.shown; }
         ok('... its reader starts once, the card shows, the phone asked for the map alone (no cards of its own)', active &&
-            fs.readFileSync(path.join(state, 'turncard.log'), 'utf8') === 'start --compact\n' && url() === 'maps:/car/instrumentcluster/map' &&
+            fs.readFileSync(path.join(state, 'turncard.log'), 'utf8') === 'start --compact --phone ' + path.join(run, 'guide.sock') + '\n' && url() === 'maps:/car/instrumentcluster/map' &&
             st.card.navView === 2 && st.card.guiding === 1 && st.card.provider === 1);
         r = await post(PORT, '/api/card-style', token, { style: 'big' });
         ok('... any other style refused', r.code === 400 && saved().cardStyle === 'compact');

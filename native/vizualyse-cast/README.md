@@ -214,6 +214,17 @@ CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
 
+**0.4.9:** the compact card reads the phone's own route guidance: hook111
+0.1.7 copies the phone's iAP2 guidance messages (0x5201, 0x5202) to
+`/run/hook111/guide.sock`, and `cast-turncard` draws them (`turncard/iap_guidance.h`,
+then waze-on-cluster's `guidance_hook`), with the phone's own units (miles and
+feet too). BMW's route box is the second source, asked for in whatever version
+the head unit has it. The reader runs as long as the compact card is chosen, so
+it knows a route from its start. The list row, when no card shows, has the
+counts: `car` guiding / who guides / the cluster's view / screens with a box,
+`ph` the phone's messages here / guidance the hook saw / all it saw. Whether
+the phone's guidance comes this way on a car is not confirmed yet.
+
 **0.4.8:** the performance mode shows each picture when it comes. Two were
 always held back: ffmpeg only knew a picture was whole once the next had begun
 (`src/feed.js` now marks its end), and its raw writer, on several threads, kept

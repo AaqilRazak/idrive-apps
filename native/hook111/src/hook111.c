@@ -48,6 +48,7 @@
 #include <sys/mman.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <sys/un.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <fcntl.h>
@@ -371,6 +372,51 @@ static void log_command(const char *what, CF cmd, CF params) {
     if (cmd) CFDictSet(d, K_TYPE, cmd);
     if (params) CFDictSet(d, K_PARAMS, params);
     log_plist(what, d);
+    CFRelease(d);
+}
+
+/* ---- the phone's route guidance, copied out (0.1.7) ----
+ * iAPSendMessage carries the phone's iAP2 messages, its route guidance among
+ * them (0x5201 RouteGuidanceUpdate, 0x5202 its manoeuvres). The command is
+ * written out as the plist log writes it (the same call on the same object,
+ * which the log has done on the car for the first few), and the bytes are
+ * searched for whole guidance messages: 40 40, the length, 52 01 or 52 02.
+ * Each goes as one datagram to guide_path, where the consumer
+ * (vizualyse-cast's cast-turncard) listens. Only read: the command goes on
+ * to the stock code as it came, whatever happens here. Never waits
+ * (MSG_DONTWAIT, a full queue drops it); without a listener's socket nothing
+ * is written out at all. No other message leaves, and none is logged: a road
+ * or a destination is in them. */
+static char guide_path[108];
+static int guide_fd = -1;
+void hook111_guide_socket(const char *path) { guide_path[0] = 0; if (path && strlen(path) < sizeof guide_path) strcpy(guide_path, path); }
+static void guide_scan(const unsigned char *b, size_t n) {
+    struct sockaddr_un a; memset(&a, 0, sizeof a);
+    a.sun_family = AF_UNIX; strcpy(a.sun_path, guide_path);
+    for (size_t i = 0; i + 6 <= n; ) {
+        size_t len = (size_t)b[i + 2] << 8 | b[i + 3];
+        if (b[i] != 0x40 || b[i + 1] != 0x40 || b[i + 4] != 0x52 || (b[i + 5] != 1 && b[i + 5] != 2) || len < 6 || len > n - i) { i++; continue; }
+        hook111_stats.guide_seen++;
+        if (guide_fd < 0) guide_fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (guide_fd >= 0 && sendto(guide_fd, b + i, len, MSG_DONTWAIT | MSG_NOSIGNAL, (struct sockaddr *)&a, sizeof a) == (ssize_t)len) hook111_stats.guide_sent++;
+        else hook111_stats.guide_errno = errno;
+        i += len;
+    }
+}
+static void guide_tap(CF cmd, CF params) {   /* on the session's control thread only */
+    static CF iap;
+    if (!guide_path[0] || !cmd || !params) return;
+    if (!iap) iap = CFStr("iAPSendMessage");
+    if (!iap || !CFEqual(cmd, iap)) return;
+    hook111_stats.iap_seen++;
+    if (access(guide_path, F_OK) != 0) return;
+    CF d = CFDictCreate();
+    if (!d) return;
+    CFDictSet(d, K_TYPE, cmd);
+    CFDictSet(d, K_PARAMS, params);
+    size_t len = 0;
+    unsigned char *b = FN(void *(*)(CF, size_t *, int *), 0x139750)(d, &len, NULL);
+    if (b) { guide_scan(b, len); free(b); }
     CFRelease(d);
 }
 
@@ -743,6 +789,7 @@ static void status_now(int force) {
     fprintf(f, "enabled_features=%d\ninfo_records=%d\nsuggest_ui=%d\ncommands_sent=%d\nkeyframe_requests=%d\nsent_files=%d\nlast_send_rc=%d\nteardowns=%d\nlogged=%d\n",
             x->enabled_features, x->info_records, x->suggest_ui, x->commands_sent, x->keyframe_requests, x->sent_files, x->last_send_rc, x->teardowns, x->logged);
     fprintf(f, "idle_held=%d\nidle_rc=%d\n", x->idle_held, x->idle_rc);
+    fprintf(f, "iap_seen=%d\nguide_seen=%d\nguide_sent=%d\nguide_errno=%d\n", x->iap_seen, x->guide_seen, x->guide_sent, x->guide_errno);
     fprintf(f, "features=%s\ninfo_extra_a=%d\ninfo_extra_b=%d\n", answered_features, x->info_extra_a, x->info_extra_b);
     fprintf(f, "ui_url=%s\nui_sent=%d\nui_rc=%d\nviewarea=%d\nva_sent=%d\nzoom_sent=%d\n",
             ui_url_sent[0] ? ui_url_sent : "none", x->ui_sent, x->ui_rc, ui_va_sent, x->va_sent, x->zoom_sent);
@@ -1119,6 +1166,7 @@ static void ui_poll_from(void *session, int force) {
 static int (*orig_control)(void *, int, CF, CF, CF, CF *);
 static int my_control(void *session, int flags, CF cmd, CF qual, CF params, CF *resp) {
     log_command("command", cmd, params);
+    guide_tap(cmd, params);
     bench_send(session);
     ui_poll_from(session, 0);   /* the scene and day / night, without waiting for a frame */
     status_now(0);
