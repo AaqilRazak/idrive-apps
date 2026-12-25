@@ -19,6 +19,7 @@ A tech demo, built and tested on a bench head unit.
 | [`native/hook111`](native/hook111) | **CarPlay cluster map (stream 111)**, a tool: a hook preloaded into the stock 2020 `carplay` that adds CarPlay's second screen and hands it to Cast to cluster. Experimental |
 | [`native/vizualyse-cluster`](native/vizualyse-cluster) | **Cluster themes**, a tool: 16 whole-cluster themes (eight families, Sport and Comfort, switched by the drive mode) drawn through cluster-render's panel by small shaders, under the car's own warning lights ([how](native/vizualyse-cluster/THEMES.md)), and a touch picker of them on the central screen. Experimental, not yet on a car |
 | [`apps/vizualyse_cluster`](apps/vizualyse_cluster) | **Cluster themes**, its iDrive app: Choose with previews (the touch picker: a preview of each theme, Use, a 10 s Try on the cluster while parked), a row per theme, Sport or Comfort, on/off |
+| [`apps/mhd_control`](apps/mhd_control) | **MHD Control**, an iDrive app for an MHD+ tune: the exhaust flap (set once in the engine computer, no app needed to hold it), engine map 1 to 4 with your own names, max cooling. Not yet tested in a car |
 | [`re`](re) | the off-car reverse engineering and harnesses behind hook111 ([status](re/STATUS.md)) |
 | [`platform`](platform) | **The platform**: the code the tools and apps share (the audio player, the cluster-render client, the frame file writer, the passive touch reader, the QR code, the car's speed), versioned; each component pins the version it builds with |
 
@@ -43,6 +44,8 @@ node platform/platform.js sync                # after a checkout: each component
 node platform/test/platform_test.js
 node apps/vizualyse_cast/tools/test_page.js   # the page against a fake HMI and the tool's real control socket
 node apps/vizualyse_moonlight/tools/test_page.js
+node apps/mhd_control/tools/test_dme.js       # MHD Control against a simulated engine computer
+node apps/mhd_control/tools/test_page.js
 sh native/vizualyse-moonlight/build.sh                 # moonlight-core (Docker), its mapping test, ffmpeg
 sh native/vizualyse-moonlight/test/run_sunshine_test.sh # against a real Sunshine, Node 8 (Docker)
 node release/test/release_test.js

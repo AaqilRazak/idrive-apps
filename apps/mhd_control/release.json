@@ -1,0 +1,7 @@
+{
+  "build": "node tools/build.js",
+  "uninstallable": true,
+  "mguHmi": [
+    "ID7"
+  ]
+}

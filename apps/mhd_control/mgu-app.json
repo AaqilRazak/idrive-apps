@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "mhd_control",
+  "version": "0.1.0",
+  "tree": "mhd_control@0.1.0",
+  "modules": [
+    "src/mhd_control.js",
+    "src/dme_link.js",
+    "src/mhd_dme.js",
+    "src/settings.js",
+    "src/speller.js",
+    "src/pictures.js",
+    "src/tiles.js"
+  ],
+  "sdk": [
+    "oap-sdk/src/core/OnlineApp.js",
+    "oap-sdk/src/logging/logging",
+    "oap-sdk/src/someip/someipBuilders"
+  ]
+}
