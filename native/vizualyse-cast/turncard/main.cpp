@@ -28,7 +28,7 @@
  *   "card <compact> <w> <h>\n" + w*h*4 bytes of straight-alpha RGBA
  *                                     the card for a new manoeuvre
  *   "none\n"                          no manoeuvre: no card
- *   "state <guiding> <provider> <nav_view> <hook> <screens> <phone>\n"
+ *   "state <guiding> <provider> <nav_view> <hook> <screens> <phone> <stage>\n"
  *                                     every 5 s and on a change: the
  *                                     navigation guides (1, 0, -1 not known),
  *                                     who guides (0 none, 1 CarPlay, 2 Android
@@ -37,7 +37,8 @@
  *                                     3 assisted driving view, -1), and how
  *                                     many screens' route boxes and how
  *                                     many of the phone's messages have come
- *                                     (-: its socket is not there)
+ *                                     (-: its socket is not there); then how far
+ *                                     the link got (GuidanceLink::stage(), 7 words)
  * stderr: the log. stdin closed (Cast gone): it ends. */
 #include <errno.h>
 #include <fcntl.h>
@@ -351,7 +352,7 @@ int main(int argc, char **argv)
         }
         const std::string state = "state " + std::to_string(phone.guiding(at) ? 1 : link.guiding()) + " " + std::to_string(phone.guiding(at) ? 1 : link.provider()) + " " +
                                   std::to_string(link.nav_view()) + " " + (own ? "1" : "0") + " " + std::to_string(link.screens()) + " " +
-                                  (phone.fd() >= 0 ? std::to_string(std::min(phone.messages(), 9999u)) : "-") + "\n";
+                                  (phone.fd() >= 0 ? std::to_string(std::min(phone.messages(), 9999u)) : "-") + " " + link.stage() + "\n";
         const int64_t now = now_ms();
         if (state != last_state || state_at < 0 || now - state_at >= 5000) {
             if (!line(state))

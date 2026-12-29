@@ -863,14 +863,13 @@ function setShowBadge(on) {
  * cardBlocked says why. A failed reader is tried again in 15 s, doubling to
  * 5 min. (0.4.5-0.4.6 took over as soon as the reader ran, and a reader the
  * car told nothing left the map with no card at all.)
- * The manoeuvre is the phone's own (0.4.9: its route guidance, which hook111
- * 0.1.7 copies to <run>/guide.sock) while the phone guides, else the route
- * box's.
+ * (0.4.9-0.4.10 also read the phone's own guidance from hook111 0.1.7, with
+ * which no CarPlay picture came at all on the car: gone in 0.4.11.)
  * Only on the cluster map, never on the HUD. */
 const CARD_X = 364, CARD_Y = 418, CARD_LINGER_MS = 5000, CARD_CONNECT_MS = 20000;
 const tc = {
     link: new TurnCard(TURNCARD, log), layer: null, w: 0, h: 0, shown: false, card: null,
-    state: { guiding: -1, provider: -1, navView: -1, screens: 0, phone: false, messages: '-' }, readyAt: null, goneAt: null, hook: { streaming: false, guide: null, iap: 0 },
+    state: { guiding: -1, provider: -1, navView: -1, screens: 0, phone: false, messages: '-' }, readyAt: null, goneAt: null,
     failures: 0, retryAt: 0, why: null, effective: false,
 };
 tc.link.on('ready', () => { tc.failures = 0; tc.why = null; tc.readyAt = Date.now(); log('turncard: reading the navigation\'s route box'); syncTurnCard(); });
@@ -900,10 +899,9 @@ tc.link.on('state', (st) => {
 });
 
 /* The reader runs as long as the compact card is chosen (0.4.9; before, only
- * while the map played): the phone describes each manoeuvre once, so a reader
- * started in the middle of a route would not know the ones to come. The card
- * shows only while the map plays. Not before hook111's folder is there (its
- * arm step makes it at each start): the phone's socket goes in it. */
+ * while the map played): it is subscribed before the route starts. The card
+ * shows only while the map plays. Not before hook111's folder is there: no
+ * CarPlay map without it. */
 function readerWanted() {
     return settings.cardStyle === 'compact' && settings.enabled && !stopping && fs.existsSync(carplay.RUN);
 }
@@ -915,20 +913,35 @@ function cardBlocked(now) {
     /* short: the iDrive list's row shows about 40 characters of it */
     if (!tc.link.ready) return tc.why ? 'reader: ' + tc.why : 'starting the reader';
     if (tc.card || (tc.goneAt !== null && now - tc.goneAt < CARD_LINGER_MS)) return null;
-    const t = tc.state;
-    const h = tc.hook;
-    if (h.streaming && h.guide === null) return 'update CarPlay cluster map to 0.1.7';
-    const car = [t.guiding, t.provider, t.navView, t.screens].join('/');
-    if (t.guiding === -1 && t.provider === -1 && t.navView === -1 && !h.iap && now - tc.readyAt < CARD_CONNECT_MS) return 'connecting to the car';
-    /* as it stands, to be read off the row: the car's (guiding, who guides,
-     * the cluster's view, the screens with a box) and the phone's (its
-     * guidance messages here, those hook111 saw, all it saw) */
-    return (t.guiding === 1 ? 'route, no turns' : 'no route yet') + ' car ' + car + ' ph ' + [t.messages, h.guide || 0, h.iap || 0].map((n) => Math.min(n, 999) || (n === '-' ? n : 0)).join('/');
+    const t = tc.state, g = t.stage || {};
+    if (!g.boxCount && now - tc.readyAt < CARD_CONNECT_MS) return 'connecting to the car';
+    /* the step it stops at in words, then all of them, to be read off the row:
+     * n the car's network (registered, KombiIF there), b the route box's service
+     * (version, the subscription's answer, messages), g the Guidance service
+     * (version, answer), r guiding / who guides / the cluster's view, s screens
+     * with a box, p uid 5000's policy names the route box's service */
+    const v = (x) => (x === null || x === undefined || x < 0 ? '-' : Math.min(x, 999));
+    const pol = routeBoxPolicy();
+    const step = !g.bus ? 'no link to the car' : g.box === null ? (pol === 0 ? 'BMW turns not allowed' : 'BMW turns not found') :
+        g.boxSub ? 'BMW turns refused' : !g.boxCount ? 'BMW sent nothing' : 'BMW sent no turn';
+    return step + ' n' + v(g.bus) + '/' + v(g.kombi) + ' b' + [g.box, g.boxSub, g.boxCount].map(v).join('/') + ' g' + v(g.guide) + '/' + v(g.guideSub) +
+        ' r' + [t.guiding, t.provider, t.navView].map(v).join('/') + ' s' + v(t.screens) + ' p' + v(pol);
+}
+/* Whether the head unit's vsomeip policy for the HMI's user names the route
+ * box's service (0xFB1B): 1, 0, -1 no policy to read. Read once. */
+const POLICY_DIR = process.env.CAST_VSOMEIP_POLICY || '/etc/vsomeip/5000_5000';
+let policySeen = null;
+function routeBoxPolicy() {
+    if (policySeen !== null) return policySeen;
+    try {
+        const all = fs.readdirSync(POLICY_DIR).map((f) => fs.readFileSync(path.join(POLICY_DIR, f), 'utf8')).join('\n');
+        policySeen = /0x0*fb1b\b|\b64283\b/i.test(all) ? 1 : 0;
+    } catch (e) { policySeen = -1; }
+    return policySeen;
 }
 function syncTurnCard() {
-    try { const h = carplay.state(); tc.hook = { streaming: h.streaming, guide: h.guide, iap: h.iap }; } catch (e) { /* as it was */ }
     const now = Date.now(), reader = readerWanted(), want = cardWanted();
-    if (reader && !tc.link.running() && now >= tc.retryAt) tc.link.start(['--compact', '--phone', path.join(carplay.RUN, 'guide.sock')]);
+    if (reader && !tc.link.running() && now >= tc.retryAt) tc.link.start(['--compact']);
     if (!reader && tc.link.running()) tc.link.stop();
     if (!reader) { tc.failures = 0; tc.retryAt = 0; tc.why = null; }
     const eff = want && !cardBlocked(now);

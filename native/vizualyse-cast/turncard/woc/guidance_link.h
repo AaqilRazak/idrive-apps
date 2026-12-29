@@ -133,6 +133,13 @@ public:
     int nav_view() const { return nav_view_.load(); }
     /* Cast to cluster's: how many screens' route boxes have come. */
     int screens() const { return screens_.load(); }
+    /* Cast to cluster's: how far the link got, for the list's row:
+     * "<bus> <kombi> <box> <box sub> <box count> <guidance> <guidance sub>":
+     * registered with the routing manager; KombiIF offered; the route box's
+     * service version (- not offered), its subscription's answer (- none yet,
+     * 0 taken, else the refusal) and its notifications; the Guidance
+     * service's version and its fields' worst answer. Any thread. */
+    std::string stage() const;
     /* Cast to cluster's: the car's time of day at now in minutes, advanced by
      * ahead_s, in iDrive's format; "" while the clock is not known. */
     std::string clock_in(int64_t now_ms, int64_t ahead_s)
@@ -198,6 +205,7 @@ private:
     std::atomic<bool> bmw_route_{false};
     std::atomic<int> nav_view_{-1};
     std::atomic<int> screens_{0};
+    std::atomic<int> bus_{0}, kombi_{0}, box_major_{-1}, box_sub_{-1}, box_count_{0}, guide_major_{-1}, guide_sub_{-1};   /* stage() */
     std::map<std::string, Maneuver> boxes_;   /* each screen's manoeuvre; under mutex_ */
     std::string boxes_said_;                  /* the screens last logged; vsomeip's thread */
     int boxes_logged_ = 0;

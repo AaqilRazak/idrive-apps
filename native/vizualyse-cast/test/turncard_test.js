@@ -35,13 +35,15 @@ async function reader() {
     process.env.FAKE_TC = 'ok';
     let t = new TurnCard(FAKE), ev = [], card = null, down = null;
     t.on('ready', () => ev.push('ready'));
+    let stage = null;
+    t.on('state', (s) => { stage = s.stage; });
     t.on('state', (s) => ev.push('state ' + s.guiding + ' ' + s.provider + ' ' + s.navView));
     t.on('card', (w, h, px) => { card = { w: w, h: h, px: px }; });
     t.on('down', (why, stopped) => { down = { why: why, stopped: stopped }; });
     t.start(['--compact']);
     await until(() => card);
     ok('the reader: ready, its state (guiding, CarPlay, Map view), then a 360x34 card whole across two writes',
-        ev[0] === 'ready' && ev[1] === 'state 1 1 2' && t.ready && card && card.w === 360 && card.h === 34 &&
+        ev[0] === 'ready' && ev[1] === 'state 1 1 2' && stage && stage.box === 5 && stage.boxSub === null && stage.boxCount === 0 && t.ready && card && card.w === 360 && card.h === 34 &&
         card.px.length === 360 * 34 * 4 && card.px.every((b) => b === 200));
     t.stop();
     await until(() => down);
@@ -88,10 +90,11 @@ function ctx() {
     const c = {
         settings: { cardStyle: 'compact', enabled: true, carplayDirections: true, carplayEta: true, carplayCentre: true, carplayHudAlt: false },
         player: { opts: { source: 'carplay', output: 'map' } }, restartTimer: null, lastPlay: null, stopping: false,
-        logs: [], images: [], drops: [], pixels: [], scenes: 0, now: 1000, path: path, there: true, hook: { streaming: true, guide: 0, iap: 0 }, MAP_YIELD: false, TURNCARD: '/x',
+        logs: [], images: [], drops: [], pixels: [], scenes: 0, now: 1000, path: path, process: { env: {} }, there: true, policy: '{"service":"0xFB1B"}', hook: { streaming: true }, MAP_YIELD: false, TURNCARD: '/x',
     };
     Object.assign(c, {
-        carplay: { RUN: '/run/hook111', state: () => c.hook }, fs: { existsSync: (f) => f === '/run/hook111' && c.there },
+        carplay: { RUN: '/run/hook111', state: () => c.hook }, fs: { existsSync: (f) => f === '/run/hook111' && c.there,
+            readdirSync: () => { if (c.policy === null) throw new Error('ENOENT'); return ['vsomeip_security.json']; }, readFileSync: () => c.policy },
         log: (l) => c.logs.push(l), saveSettings() {}, guideHold: () => true, syncScene: () => { c.scenes++; },
         play() {}, carplayOpts: (o) => ({ source: 'carplay', output: o }), hudAltOn: () => false,
         cr: { image: (o) => { c.images.push(o); return 50 + c.images.length; }, drop: (r) => c.drops.push(r), pixels: (r, rects, px) => c.pixels.push([r, px.length]), set() {} },
@@ -118,13 +121,18 @@ function server() {
         run(c, 'sceneOpts("map").directions') === true);
     run(c, 'tc.link.ready = true; tc.link.emit("ready")');
     ok('ready, nothing heard from the car: the phone\'s cards stay', run(c, 'tc.effective') === false && run(c, 'sceneOpts("map").directions') === true &&
-        run(c, 'cardBlocked(Date.now())') === 'connecting to the car' && run(c, 'cardBlocked(Date.now() + 20000)') === 'no route yet car -1/-1/-1/0 ph -/0/0');
-    run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 2, screens: 3 })');
-    ok('a route, no card yet: the phone\'s cards stay, and why', run(c, 'tc.effective') === false && run(c, 'cardBlocked(Date.now())') === 'route, no turns car 1/1/2/3 ph 0/0/0');
-    c.hook = { streaming: true, guide: 12, iap: 212 }; run(c, 'syncTurnCard(); tc.link.emit("state", { guiding: 1, provider: 1, navView: 2, screens: 3, messages: "7" })');
-    ok('... the phone\'s messages in it: here, guidance the hook saw, all it saw', run(c, 'cardBlocked(Date.now())') === 'route, no turns car 1/1/2/3 ph 7/12/212');
-    c.hook = { streaming: true, guide: null, iap: 0 }; run(c, 'syncTurnCard()');
-    ok('... an older hook111, which copies no guidance: says to update it', run(c, 'cardBlocked(Date.now())') === 'update CarPlay cluster map to 0.1.7');
+        run(c, 'cardBlocked(Date.now())') === 'connecting to the car' && run(c, 'cardBlocked(Date.now() + 20000)') === 'no link to the car n-/- b-/-/- g-/- r-/-/- s0 p1');
+    c.now += 20000;
+    const say = (c2, st) => { c2.st = st; run(c2, 'tc.link.emit("state", st)'); return run(c2, 'cardBlocked(Date.now())'); };
+    const at = (stage, more) => Object.assign({ guiding: 1, provider: 1, navView: 2, screens: 1, stage: Object.assign({ bus: 1, kombi: 1, box: 5, boxSub: 0, boxCount: 12, guide: 7, guideSub: 0 }, stage) }, more);
+    ok('a route, no turn in the box: the phone\'s cards stay, and why', say(c, at({})) === 'BMW sent no turn n1/1 b5/0/12 g7/0 r1/1/2 s1 p1' && run(c, 'tc.effective') === false);
+    ok('... not on the car\'s network', /^no link to the car n0\/0 b-/.test(say(c, at({ bus: 0, kombi: 0, box: null, boxSub: null, boxCount: 0 }))));
+    ok('... the route box\'s service not offered', /^BMW turns not found n1\/1 b-\/-\/0 .* p1$/.test(say(c, at({ box: null, boxSub: null, boxCount: 0 }))));
+    ok('... its subscription refused', /^BMW turns refused n1\/1 b5\/7\/0 /.test(say(c, at({ boxSub: 7, boxCount: 0 }))));
+    ok('... subscribed, nothing came', /^BMW sent nothing n1\/1 b5\/0\/0 /.test(say(c, at({ boxCount: 0 }))));
+    const d = ctx(); d.policy = '{"service":"0xFB1A"}'; run(d, 'syncTurnCard(); tc.link.ready = true; tc.link.emit("ready")'); d.now += 20000;
+    ok('... the policy does not name it', /^BMW turns not allowed .* p0$/.test(say(d, at({ box: null, boxSub: null, boxCount: 0 }))));
+    ok('... never told to install another CarPlay cluster map', !/0\.1\.7|update/.test(src.slice(src.indexOf('function cardBlocked'), src.indexOf('function syncTurnCard'))));
     c.cardPx = card;
     run(c, 'tc.link.emit("card", 360, 34, cardPx)');
     ok('a card: the compact one stands in, the phone asked for the map alone (both its cards off)',
@@ -198,17 +206,20 @@ function server() {
 }
 
 function reasonsFit() {
-    /* the iDrive row: "Directions card: compact, app's own for now - " then the reason, 90 characters in all */
+    /* the iDrive row: "Directions card: compact - " then the reason, 90 characters in all */
     const c = ctx();
     const reasons = [];
     run(c, 'syncTurnCard()'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.proc = false; tc.link.emit("down", "cannot start (ENOENT)", false)'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.ready = true; tc.link.emit("state", { guiding: 1, provider: 1, navView: 3 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
     run(c, 'tc.link.emit("state", { guiding: 1, provider: 1, navView: 0 })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
-    run(c, 'tc.link.emit("state", { guiding: 0, provider: -1, navView: -1, screens: 16, messages: "9999" })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
-    c.hook = { streaming: true, guide: 12345, iap: 99999 }; run(c, 'syncTurnCard(); tc.link.emit("state", { guiding: 1, provider: 1, navView: -1, screens: 16, messages: "9999" })'); reasons.push(run(c, 'cardBlocked(Date.now())'));
-    c.hook = { streaming: true, guide: null, iap: 0 }; run(c, 'syncTurnCard()'); reasons.push(run(c, 'cardBlocked(Date.now())'));
-    const prefix = "Directions card: compact, app's own for now - ".length;
+    c.now += 60000; c.policy = '{}';
+    const full = { bus: 1, kombi: 1, box: 255, boxSub: 65535, boxCount: 9999, guide: 255, guideSub: 65535 };
+    [{}, { box: null }, { boxSub: 0 }, { boxCount: 0, boxSub: 0 }, { bus: 0 }].forEach((x) => {
+        c.st = { guiding: 1, provider: 99999, navView: 3, screens: 16, stage: Object.assign({}, full, x) };
+        run(c, 'tc.link.emit("state", st)'); reasons.push(run(c, 'cardBlocked(Date.now())'));
+    });
+    const prefix = 'Directions card: compact - '.length;
     ok('every reason fits the iDrive row: ' + reasons.map((r) => r + ' (' + (prefix + r.length) + ')').join('; '),
         reasons.every((r) => typeof r === 'string' && prefix + r.length <= 90));
 }

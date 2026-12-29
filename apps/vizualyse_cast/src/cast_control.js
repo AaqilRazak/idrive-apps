@@ -206,7 +206,7 @@ class CastControl extends EventEmitter {
         const k = this.status.card;
         if (k.style !== 'compact') return "Directions card: the app's own";
         if (k.active) return 'Directions card: compact (bottom)';
-        return ascii("Directions card: compact, app's own for now" + (k.why ? ' - ' + k.why : ''));
+        return ascii('Directions card: compact' + (k.why ? ' - ' + k.why : " (app's own for now)"));
     }
     /* the cluster cards: { directions, eta, url, pending } */
     carplayCards() { return (this.status && this.status.carplay && this.status.carplay.cards) || null; }

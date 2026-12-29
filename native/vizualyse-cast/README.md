@@ -214,6 +214,16 @@ CarPlay map stays shown under the view and is there the moment it goes. The
 HUD still gives way to calls and pop-ups. `test/badge_perf_test.js`
 checks the badge's route decision and the mode's recovery off the car.
 
+**0.4.11:** the compact card's row names the step it stops at (no link to the
+car; BMW turns not found, not allowed, refused; BMW sent nothing, or no turn)
+and every step's reading: `n` the car's network (registered / KombiIF there),
+`b` the route box's service (version / its subscription's answer, 0 taken /
+messages), `g` the Guidance service (version / answer), `r` guiding / who
+guides / the cluster's view, `s` screens with a box, `p` whether uid 5000's
+vsomeip policy names 0xFB1B; `-` not known. The phone's own guidance (0.4.9)
+is gone: with hook111 0.1.7, which copied it, no CarPlay picture came on the
+car. hook111 0.1.8 is 0.1.6's library again.
+
 **0.4.10:** "Dark cluster map: always" on the list (and the phone page): the
 cluster map dark in the day too, whatever the car's day / night says, by
 hook111's `/run/hook111/night` (0.1.6+), at once and at each start. The map app

@@ -48,7 +48,7 @@ function ctx() {
         play: (o) => c.plays.push(o), carplayOpts: (out) => ({ source: 'carplay', output: out }),
         /* the compact turn card's block sits in the same part of server.js */
         TurnCard: class extends require('events') { running() { return false; } start() {} stop() {} }, TURNCARD: '/x', MAP_YIELD: false,
-        Date: { now: () => c.now }, console: console,
+        Date: { now: () => c.now }, console: console, process: { env: {} },
     });
     vm.createContext(c);
     vm.runInContext(code, c);

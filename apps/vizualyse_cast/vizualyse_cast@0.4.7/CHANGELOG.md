@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7
+
+- The directions card's row names the step the compact card stops at, with
+  every step's reading after it, and starts shorter so it all fits. Needs
+  Cast to cluster 0.4.11 (required).
+
 ## 0.4.6
 
 - "Dark cluster map" after the directions card: with the car's day / night,

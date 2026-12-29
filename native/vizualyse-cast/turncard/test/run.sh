@@ -18,7 +18,7 @@ mkdir -p "$CACHE/ctx"
 BASE=cast-turncard-build:$(cksum < "$HERE/../image/Dockerfile" | cut -d' ' -f1)
 printf 'FROM %s\nRUN apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends cmake libboost-system-dev libboost-thread-dev libboost-filesystem-dev\n' "$BASE" > "$CACHE/ctx/Dockerfile"
 docker build -q --platform linux/amd64 -t cast-vsomeip-test "$CACHE/ctx" >/dev/null
-CAR=${CAR:-cluster}   # or other: the turn in another screen's box; older: other service versions (car.cpp)
+CAR=${CAR:-cluster}   # or other: the turn in another screen's box; older: other service versions; none: no route box (car.cpp)
 mkdir -p "$CACHE/t-$CAR"; cp "$BIN" "$CACHE/t-$CAR/cast-turncard"
 docker run --rm -e CAR="$CAR" --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$CACHE:/v" cast-vsomeip-test sh -euc '
     if [ ! -e /v/inst/lib/libvsomeip3.so.3 ]; then
@@ -35,6 +35,12 @@ docker run --rm -e CAR="$CAR" --platform linux/amd64 -v "$HERE/..:/tc:ro" -v "$C
     sleep 3; chmod 1777 /tmp
     (sleep 16) | timeout 25 "/v/t-$CAR/cast-turncard" >/tmp/out 2>/tmp/err || true
     stray=$(grep -a -c "\[info\]\|\[warning\]\|\[error\]" /tmp/out || true)
+    if [ "$CAR" = none ]; then
+        last=$(grep -a "^state" /tmp/out | tail -1); echo "$last" | grep -q " 1 1 - - 0 - -$" && [ "$stray" = 0 ] && echo "ok   (none) says the route box is not offered: $last" && exit 0
+        echo "FAIL (none) $last"; exit 1
+    fi
     if grep -a -q "^card 1 360 34" /tmp/out && [ "$stray" = 0 ]; then echo "ok   ($CAR) a card from the car, nothing stray on its channel"; grep "route boxes" /tmp/err | tail -1
+        last=$(grep -a "^state" /tmp/out | tail -1); v=5; [ "$CAR" = older ] && v=4
+        echo "$last" | grep -q " 1 1 $v 0 [1-9][0-9]* [67] 0$" && echo "ok   ($CAR) every step told: $last" || { echo "FAIL ($CAR) the steps: $last"; exit 1; }
     else grep "route boxes" /tmp/err || true; echo "FAIL ($CAR) no card, or $stray stray lines"; tail -20 /tmp/err; exit 1; fi
 '

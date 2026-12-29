@@ -21,7 +21,7 @@ if (mode === 'error') {
 }
 out('ready\n');
 const view = mode === 'assisted' ? 3 : 2;
-out('state 1 1 ' + view + ' 0\n');
+out('state 1 1 ' + view + ' 0 0 - 1 1 5 - 0 7 0\n');
 if (mode === 'garbled') out('this is not the protocol\n');
 if (mode === 'ok') {
     setTimeout(() => {
@@ -31,6 +31,6 @@ if (mode === 'ok') {
         setTimeout(() => out(px.slice(1000)), 50);
     }, 300);
 }
-setInterval(() => out('state 1 1 ' + view + ' 0\n'), 5000);
+setInterval(() => out('state 1 1 ' + view + ' 0 0 - 1 1 5 - 0 7 0\n'), 5000);
 process.stdin.on('data', () => {});
 process.stdin.on('end', () => process.exit(0));

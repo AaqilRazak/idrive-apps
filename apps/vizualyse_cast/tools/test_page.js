@@ -377,7 +377,7 @@ async function main() {
     await until('cardStyle compact sent', () => received.some((c) => c.cmd === 'cardStyle' && c.style === 'compact'));
     st = Object.assign({}, st, { card: { style: 'compact', active: false, shown: false, why: 'starting the reader' } });
     control.broadcast();
-    await until('compact, not yet', () => byName.castCardStyle.text === "Directions card: compact, app's own for now - starting the reader");
+    await until('compact, not yet', () => byName.castCardStyle.text === "Directions card: compact - starting the reader");
     st = Object.assign({}, st, { card: { style: 'compact', active: true, shown: true, why: null } });
     control.broadcast();
     await until('compact active', () => byName.castCardStyle.text === 'Directions card: compact (bottom)');

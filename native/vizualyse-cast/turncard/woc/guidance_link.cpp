@@ -168,6 +168,11 @@ bool GuidanceLink::start(std::string *err)
         *err = "vsomeip application did not initialise";
         return false;
     }
+    app_->register_state_handler([this](vsomeip::state_type_e s) {
+        bus_.store(s == vsomeip::state_type_e::ST_REGISTERED ? 1 : 0);
+        log_info("guidance: %s the car's routing manager", s == vsomeip::state_type_e::ST_REGISTERED ? "registered with" : "not registered with");
+        wake();
+    });
     app_->register_availability_handler(
         kService, kInstance, [this](vsomeip::service_t, vsomeip::instance_t, bool up) { on_availability(up); },
         vsomeip::ANY_MAJOR, vsomeip::ANY_MINOR);
@@ -175,8 +180,9 @@ bool GuidanceLink::start(std::string *err)
                                    [this](const std::shared_ptr<vsomeip::message> &m) { on_message(m); });
     app_->register_subscription_status_handler(
         kService, kInstance, kGroup, kEvent,
-        [](const vsomeip::service_t, const vsomeip::instance_t, const vsomeip::eventgroup_t, const vsomeip::event_t,
+        [this](const vsomeip::service_t, const vsomeip::instance_t, const vsomeip::eventgroup_t, const vsomeip::event_t,
            const uint16_t code) {
+            box_sub_.store(code);
             if (code == 0)
                 log_info("guidance: the navigation's route box subscribed");
             else
@@ -196,8 +202,10 @@ bool GuidanceLink::start(std::string *err)
         const char *name = f.name;
         app_->register_subscription_status_handler(
             kGuidance, kInstance, f.group, f.event,
-            [name](const vsomeip::service_t, const vsomeip::instance_t, const vsomeip::eventgroup_t,
+            [this, name](const vsomeip::service_t, const vsomeip::instance_t, const vsomeip::eventgroup_t,
                    const vsomeip::event_t, const uint16_t code) {
+                if (code || guide_sub_.load() < 0)
+                    guide_sub_.store(code);
                 if (code == 0)
                     log_info("guidance: the navigation's %s subscribed", name);
                 else
@@ -284,6 +292,13 @@ void GuidanceLink::stop()
     if (thread_.joinable())
         thread_.join();
     app_.reset();
+}
+
+std::string GuidanceLink::stage() const
+{
+    const auto n = [](int v) { return v < 0 ? std::string("-") : std::to_string(v); };
+    return n(bus_.load()) + " " + n(kombi_.load()) + " " + n(box_major_.load()) + " " + n(box_sub_.load()) + " " +
+           n(box_count_.load()) + " " + n(guide_major_.load()) + " " + n(guide_sub_.load());
 }
 
 uint8_t GuidanceLink::major_of(uint16_t service, uint16_t instance, uint8_t expected, const char *name)
@@ -386,6 +401,8 @@ void GuidanceLink::on_availability(bool up)
             card_.clear_box();   /* no box: nothing to hold either */
             boxes_.clear();
             screens_.store(0);
+            box_major_.store(-1);
+            box_sub_.store(-1);
         }
     }
     log_info("guidance: the navigation's route box %s", up ? "offered" : "gone");
@@ -406,6 +423,8 @@ void GuidanceLink::on_guide_availability(bool up)
             card_.set_provider(-1);
             provider_.store(-1);
             guiding_.store(-1);
+            guide_major_.store(-1);
+            guide_sub_.store(-1);
             bmw_route_.store(false);
             arrival_.clear();
         }
@@ -421,6 +440,7 @@ void GuidanceLink::on_kombi_availability(bool up)
         if (up == kombi_up_)
             return;
         kombi_up_ = up;
+        kombi_.store(up ? 1 : 0);
         if (up) {
             kombi_up_since_ = std::chrono::steady_clock::now();
         } else {
@@ -621,6 +641,7 @@ void GuidanceLink::on_message(const std::shared_ptr<vsomeip::message> &msg)
     {
         std::lock_guard<std::mutex> lock(mutex_);
         notifications_++;
+        box_count_.store((int)std::min<uint64_t>(notifications_, 9999));
         if (!events.empty()) {
             const RouteBoxEvent &e = events.front();
             const uint32_t key = (e.kind & 0xFFFF) << 16 | (e.direction & 0xFFFF);
@@ -728,6 +749,7 @@ bool GuidanceLink::take(Maneuver *m)
     if (subscribe) {
         /* outside the lock: vsomeip may call the handlers from here */
         const uint8_t major = major_of(kService, kInstance, kMajor, "the route box's service");
+        box_major_.store(major);
         app_->request_event(kService, kInstance, kEvent, std::set<vsomeip::eventgroup_t>{kGroup},
                             vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
         app_->subscribe(kService, kInstance, kGroup, major);
@@ -736,6 +758,7 @@ bool GuidanceLink::take(Maneuver *m)
     }
     if (guide_subscribe) {
         const uint8_t major = major_of(kGuidance, kInstance, kGuidanceMajor, "the Guidance service");
+        guide_major_.store(major);
         for (const auto &f : kGuidanceFields) {
             app_->request_event(kGuidance, kInstance, f.event, std::set<vsomeip::eventgroup_t>{f.group},
                                 vsomeip::event_type_e::ET_UNKNOWN, vsomeip::reliability_type_e::RT_UNKNOWN);
