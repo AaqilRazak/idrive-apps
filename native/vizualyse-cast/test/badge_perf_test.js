@@ -26,7 +26,8 @@ function cut(a, b) {
     if (i < 0 || j < 0) throw new Error('server.js has no "' + a + '" ... "' + b + '"');
     return src.slice(i, j);
 }
-const code = cut('const BOX = 0x1000310', 'function saveSettings') +
+const code = cut('/* ---- the cluster map in a cluster theme', "/* The largest rect of w:h inside") +
+    cut('const BOX = 0x1000310', 'function saveSettings') +
     cut("/* Cast's layers on the map take the hold", "/* The iDrive app's commands over the control socket");
 
 let failed = 0;
@@ -48,7 +49,7 @@ function ctx() {
         play: (o) => c.plays.push(o), carplayOpts: (out) => ({ source: 'carplay', output: out }),
         /* the compact turn card's block sits in the same part of server.js */
         TurnCard: class extends require('events') { running() { return false; } start() {} stop() {} }, TURNCARD: '/x', MAP_YIELD: false,
-        Date: { now: () => c.now }, console: console, process: { env: {} },
+        Date: { now: () => c.now }, console: console, process: { env: {} }, Buffer: Buffer, hosted: require('../src/hosted.js'),
     });
     vm.createContext(c);
     vm.runInContext(code, c);
@@ -60,7 +61,7 @@ const BOX = (m) => '0x1000310 class 0 map ' + m;
 
 /* ---- the badge ---- */
 let c = ctx(); c.now = 1000;
-c.player = { video: 7, layerOpts: { target: 'map' } };
+c.player = { video: 7, layerOpts: { target: 'map' }, home: { target: 'map' } };
 report(c, ['slot 0x100 status 2: 0x10004f0 class 0 map 1']);
 ok('no report of the badge slot: held (as cluster-render would)', run(c, 'badge.hold') === true);
 report(c, ['slot 0x105 status 0: 0x0 class 0 map 0']);
@@ -85,7 +86,7 @@ ok('the option off: Cast always lets cluster-render hold (as before)', run(c, 'g
 
 /* ---- the stalled-ffmpeg watchdog ---- */
 c = ctx();
-c.player = { perf: true, started: 0, frames: 100, ff: { kill: (s) => c.kills.push(s) }, video: 7, layerOpts: { target: 'map', guide_hold: true } };
+c.player = { perf: true, started: 0, frames: 100, ff: { kill: (s) => c.kills.push(s) }, video: 7, layerOpts: { target: 'map', guide_hold: true }, home: { target: 'map', guide_hold: true } };
 c.hook.frames = 1000; run(c, 'perfTick(10000)');
 c.hook.frames = 1100; run(c, 'perfTick(15000)');
 ok('the phone\'s frames come, ours don\'t for 5 s: ffmpeg killed once (its exit starts it again)', c.kills.length === 1);
@@ -98,7 +99,7 @@ ok('frames flowing: no kill', c.kills.length === 1);
 /* ---- the map's retake ---- */
 function retakeCtx(target) {
     const r = ctx();
-    r.player = { perf: true, started: 0, frames: 0, ff: { kill() {} }, video: 7, layerOpts: { target: target || 'map', guide_hold: true }, wd: { at: 1e12 } };
+    r.player = { perf: true, started: 0, frames: 0, ff: { kill() {} }, video: 7, layerOpts: { target: target || 'map', guide_hold: true }, home: { target: target || 'map', guide_hold: true }, wd: { at: 1e12 } };
     return r;
 }
 const map = (r, state, holder, reason, since) => run(r, 'Object.assign(mapTarget, ' + JSON.stringify({ state, holder, reason, since }) + ')');
@@ -154,8 +155,8 @@ ok('the cluster map never gives way to BMW\'s assisted driving view: yield 0 on 
     /const MAP_YIELD = false;/.test(src) && /if \(o\.target === 'map'\) p\.layerOpts\.yield = MAP_YIELD;/.test(src) &&
     /qrLayer = cr\.image\(\{ target: 'map',[^}]*yield: MAP_YIELD/.test(src));
 const sa = require(path.join(__dirname, '..', 'src', 'carplay_screen.js')).safeAreaFor('map');
-ok('the app\'s own directions card at the very top again (0.4.6): the safe area 340x435 from y 20, as before 0.4.4',
-    sa && sa.y === 20 && sa.h === 435 && sa.w === 340 && sa.x === 322);
+ok('the app\'s own directions card at the top, with room for a theme\'s mark above it (0.5.0): the safe area 340x411 from y 44',
+    sa && sa.y === 44 && sa.h === 411 && sa.w === 340 && sa.x === 322);
 
 {   /* the pictures' rate, for the list and the phone page */
     const r = ctx();

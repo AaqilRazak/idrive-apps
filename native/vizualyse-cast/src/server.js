@@ -46,6 +46,7 @@ const { Bus } = require('./mqtt_bus.js');
 const { CastTouch } = require('./touch.js');
 const { TurnCard } = require('./turncard.js');
 const { Feed } = require('./feed.js');
+const hosted = require('./hosted.js');
 
 const HERE = __dirname;
 const STATE_DIR = process.env.CAST_STATE || '/var/opt/vizualyse-cast/state';
@@ -248,6 +249,48 @@ function atlas(i420, w, h, out) {
         i420.copy(out, row + cw, ySize + cSize + y * cw, ySize + cSize + (y + 1) * cw);
     }
     return out;
+}
+
+/* ---- the cluster map in a cluster theme (hosted.js) ----------------------
+ * mapHost: cluster-render's last word on who shows the map target in their own
+ * (its `host` event), null: nobody. hostRefused: a place the renderer refused
+ * our layer in: the map on its own slot until the host changes. */
+let mapHost = null, hostRefused = null;
+const hostKey = (h) => (h ? JSON.stringify([h.into, h.shown, h.x, h.y, h.w, h.h, h.src_x, h.src_y, h.src_w, h.src_h]) : '');
+function mapHosted() { return !!mapHost && hostRefused !== hostKey(mapHost); }
+
+/* The video's layer, made where it belongs now: in the theme that hosts the
+ * map, nowhere (the theme's other pages), or on its own target. */
+function placeVideo(p) {
+    if (!p.home) return;
+    if (p.video) cr.drop(p.video);
+    const h = p.home, at = h.target === 'map' && mapHosted() ? hosted.place(mapHost, { x: h.x, y: h.y, w: h.w, h: h.h }, h.vw, h.vh) : null;
+    p.hosted = at;
+    p.layerOpts = !at || at.hidden ? h : Object.assign({}, h, { target: mapHost.into, hosted: 'map', x: at.x, y: at.y, w: at.w, h: at.h, vw: at.vw, vh: at.vh,
+        /* the slot is the theme's: ours neither takes it nor waits for it */
+        contend: false, prewarm: false, yield: true });
+    if (at && !at.hidden) p.cut = Buffer.alloc(at.vw * at.vh * 3 / 2);
+    p.video = at && at.hidden ? null : cr.video(p.layerOpts);
+    /* a map that stands still sends no picture for seconds: the last one again */
+    if (p.shownFrame) showFrame(p, p.shownFrame, true);
+}
+/* A whole picture (its atlas) to the layer, the host's part of it in a theme.
+ * again: one that was counted already. */
+function showFrame(p, whole, again) {
+    if (!again) p.frames++;
+    p.shownFrame = whole;
+    if (!p.video) return;
+    cr.frame(p.video, p.hosted ? hosted.cut(whole, p.home.vw, p.home.vh, p.hosted.crop, p.cut) : whole, p.frames);
+}
+/* The host changed (or went, with the renderer's connection). */
+function setMapHost(ev) {
+    const next = ev && ev.into ? ev : null;
+    if (hostKey(next) === hostKey(mapHost)) return;
+    mapHost = next;
+    hostRefused = null;
+    log('render: the cluster map ' + (!next ? 'on its own slot' : next.shown === 0 ? 'hidden by the cluster theme (another of its pages)' : 'in the cluster theme: ' + next.w + 'x' + next.h + ' at ' + next.x + ',' + next.y));
+    if (player && player.home && player.home.target === 'map') placeVideo(player);
+    syncTurnCard();
 }
 
 /* The largest rect of w:h inside the output's area (or band), centred. */
@@ -465,7 +508,10 @@ function play(opts) {
              * view or a lock, the map waits up to 100 ms for a new frame
              * rather than showing the one from before (cluster-render 0.9) */
             if (perf) p.layerOpts.fresh_ms = PERF_FRESH_MS;
-            p.video = cr.video(p.layerOpts);
+            /* on the cluster: where it is when no theme hosts it, and what it is
+             * drawn from, so it can move into a theme and back (placeVideo) */
+            p.home = p.layerOpts;
+            placeVideo(p);
         }
         let parts = [], have = 0;
         if (perf) {
@@ -480,7 +526,7 @@ function play(opts) {
                     have += n; off += n;
                     if (have === size) {
                         have = 0;
-                        cr.frame(p.video, frame, ++p.frames);
+                        showFrame(p, frame);
                         noteFrame(p, Date.now());
                         if (p.frames === 1) { log('play: first frame'); updateQr(); }
                     }
@@ -492,7 +538,7 @@ function play(opts) {
             while (have >= size) {
                 const all = parts.length === 1 ? parts[0] : Buffer.concat(parts, have);
                 if (o.console) { consoleVideo.frame(all.slice(0, size)); ++p.frames; }
-                else cr.frame(p.video, atlas(all.slice(0, size), o.w, o.h, out), ++p.frames);
+                else showFrame(p, atlas(all.slice(0, size), o.w, o.h, out));
                 if (p.frames === 1) { log('play: first frame'); updateQr(); }
                 parts = have > size ? [all.slice(size)] : [];
                 have -= size;
@@ -572,6 +618,7 @@ function status() {
         source: player ? player.opts.source || 'url' : (lastPlay && lastPlay.source) || 'url',
         carplay: { armed: c.armed, ready: c.ready, why: c.why, mode: c.mode, streaming: c.streaming, frames: c.frames,
             display: c.display, wanted: c.wanted, size: c.size, switch: carplaySwitch(), cards: carplayCards(c), centre: carplayCentre(c), hudAlt: settings.carplayHudAlt,
+            hosted: mapHosted() ? { into: mapHost.into, shown: mapHost.shown !== 0 } : null,
             night: { now: c.night, car: c.nightCar, acked: c.nightAcked }, dark: settings.darkMap },
         badge: { show: settings.showBadge, shown: settings.showBadge && !badge.hold, route: badge.route, why: badge.why, slot: badge.text },
         perf: { on: settings.perfMode, packed: !!cr.alwaysPacked, resume: settings.carplayResume, map: mapTarget.state, note: perfNote, rate: frameRate(player, Date.now()) },
@@ -906,7 +953,8 @@ function readerWanted() {
     return settings.cardStyle === 'compact' && settings.enabled && !stopping && fs.existsSync(carplay.RUN);
 }
 function cardWanted() {
-    return readerWanted() && !!player && player.opts.source === 'carplay' && player.opts.output === 'map';
+    /* (in a cluster theme the phone's own cards go with its picture) */
+    return readerWanted() && !!player && player.opts.source === 'carplay' && player.opts.output === 'map' && !mapHosted();
 }
 /* Why the compact card can't stand in for the phone's own now; null: it can. */
 function cardBlocked(now) {
@@ -1090,10 +1138,8 @@ function perfTick(now) {
         if (behind && now - t.since >= RETAKE_AFTER_MS && now - t.lastRetake >= RETAKE_GAP_MS && t.retakes < RETAKE_MAX) {
             t.retakes++; t.lastRetake = now;
             perfNoteSet('the cluster map behind the stock map for ' + Math.round((now - t.since) / 1000) + ' s: asked for again (' + t.retakes + ' of ' + RETAKE_MAX + ')');
-            const old = p.video;
-            cr.drop(old);
-            p.layerOpts.guide_hold = guideHold();
-            p.video = cr.video(p.layerOpts);
+            p.home.guide_hold = guideHold();
+            placeVideo(p);
             t.since = now;
         }
     }
@@ -1241,7 +1287,8 @@ process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
 
 cr.on('ready', () => { log('render: connected (' + cr.backend + (cr.alwaysPacked ? ', always_packed offered' : '') + ')'); updateQr(); });
-cr.on('disconnected', () => log('render: disconnected'));
+cr.on('disconnected', () => { log('render: disconnected'); setMapHost(null); });
+cr.on('host', (target, ev) => { if (target === 'map') setMapHost(ev); });
 cr.on('status', onRenderStatus);
 cr.on('layer', (ref, state, reason) => log('render: layer ' + ref + (ref === qrLayer ? ' (qr)' : player && ref === player.video ? ' (video)' : '') +
     ' ' + state + (reason ? ': ' + reason : '')));
@@ -1252,7 +1299,11 @@ cr.on('target', (t, state, holder, reason) => {
     }
     log('render: target ' + t + ' ' + state + (holder && holder !== 'none' ? ' (holder ' + holder + ')' : '') + (reason ? ': ' + reason : ''));
 });
-cr.on('refused', (op, ref, reason) => log('render: refused ' + op + ' ' + ref + (reason ? ': ' + reason : '')));
+cr.on('refused', (op, ref, reason) => {
+    log('render: refused ' + op + ' ' + ref + (reason ? ': ' + reason : ''));
+    /* the theme's place refused: the map on its own slot rather than nowhere */
+    if (op === 'layer' && player && ref && ref === player.video && player.hosted) { hostRefused = hostKey(mapHost); placeVideo(player); }
+});
 
 if (settings.enabled) {
     try { log('firewall: ' + firewall.add(PORT, IFNAME) + ' rule for ' + IFNAME + ' tcp ' + PORT); } catch (e) { log('firewall: ' + e.message); }

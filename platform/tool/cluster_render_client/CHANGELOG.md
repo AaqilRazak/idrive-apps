@@ -3,6 +3,12 @@
 A version is frozen once a newer one exists. A component moves to a new
 one with `node platform/platform.js use tool/cluster_render_client <version>`.
 
+## 1.4.0
+
+A producer can follow a host (cluster-render PROTOCOL.md "Hosting from
+layers"): the `host` event is passed on as 'host' (target, event), and layers
+take `hosted`. Nothing changes for a component that uses neither.
+
 ## 1.3.0
 
 - (what changed, and which components it affects)

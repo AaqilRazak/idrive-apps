@@ -89,9 +89,11 @@ const TARGETS = {
      * h 440 and h 455 (the card touched the bottom). 0.4.4-0.4.5 started it at
      * y 72, below the car's model badge; 0.4.6 is back at y 20: the app's
      * own card at the very top shows more of the map (its size is the same
-     * wherever it sits), and the compact turn card has the bottom. */
+     * wherever it sits), and the compact turn card has the bottom. 0.5.0: y 44
+     * h 411 (it ends where it did): a theme that hosts the map has it reach up
+     * to the driver camera's housing, its own M mark between that and the card. */
     map: { display: { w: 984, h: 480, fps: 30 }, w: 984, h: 480, fps: 20, xband: [52 / 1088, 1036 / 1088],
-        safe: { w: 340, h: 435, y: 20 } },
+        safe: { w: 340, h: 411, y: 44 } },
     hud: { like: 'map', w: 528, h: 192, fps: 15,
         alt: { display: { w: 1056, h: 384, fps: 30 } } },
 };

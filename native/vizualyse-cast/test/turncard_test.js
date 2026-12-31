@@ -90,13 +90,13 @@ function ctx() {
     const c = {
         settings: { cardStyle: 'compact', enabled: true, carplayDirections: true, carplayEta: true, carplayCentre: true, carplayHudAlt: false },
         player: { opts: { source: 'carplay', output: 'map' } }, restartTimer: null, lastPlay: null, stopping: false,
-        logs: [], images: [], drops: [], pixels: [], scenes: 0, now: 1000, path: path, process: { env: {} }, there: true, policy: '{"service":"0xFB1B"}', hook: { streaming: true }, MAP_YIELD: false, TURNCARD: '/x',
+        logs: [], images: [], drops: [], pixels: [], scenes: 0, now: 1000, path: path, process: { env: {} }, there: true, policy: '{"service":"0xFB1B"}', hook: { streaming: true }, MAP_YIELD: false, TURNCARD: '/x', inTheme: false,
     };
     Object.assign(c, {
         carplay: { RUN: '/run/hook111', state: () => c.hook }, fs: { existsSync: (f) => f === '/run/hook111' && c.there,
             readdirSync: () => { if (c.policy === null) throw new Error('ENOENT'); return ['vsomeip_security.json']; }, readFileSync: () => c.policy },
         log: (l) => c.logs.push(l), saveSettings() {}, guideHold: () => true, syncScene: () => { c.scenes++; },
-        play() {}, carplayOpts: (o) => ({ source: 'carplay', output: o }), hudAltOn: () => false,
+        mapHosted: () => c.inTheme, play() {}, carplayOpts: (o) => ({ source: 'carplay', output: o }), hudAltOn: () => false,
         cr: { image: (o) => { c.images.push(o); return 50 + c.images.length; }, drop: (r) => c.drops.push(r), pixels: (r, rects, px) => c.pixels.push([r, px.length]), set() {} },
         TurnCard: FakeLink, Date: { now: () => c.now }, Math: Math,
     });
@@ -179,6 +179,12 @@ function server() {
     c.player = { opts: { source: 'carplay', output: 'hud' } };
     run(c, 'syncTurnCard()');
     ok('the CarPlay map on the HUD: the reader keeps up with the route, no card', run(c, 'tc.link.starts') === 1 && run(c, 'tc.link.emit("card", 360, 34, null)') !== null && c.images.length === 0 && run(c, 'tc.effective') === false);
+    c = ctx(); c.cardPx = card;
+    run(c, 'syncTurnCard(); tc.link.ready = true; tc.link.emit("ready"); tc.link.emit("card", 360, 34, cardPx)');
+    c.inTheme = true; run(c, 'syncTurnCard()');
+    ok('the map in a cluster theme: the phone\'s own cards, which go with its picture', run(c, 'tc.effective') === false && run(c, 'tc.shown') === false && run(c, 'sceneOpts("map").directions') === true);
+    c.inTheme = false; run(c, 'syncTurnCard()');
+    ok('... out of it again: the compact card again', run(c, 'tc.effective') === true && run(c, 'tc.shown') === true);
     c = ctx();
     c.player = { opts: { source: 'url', output: 'map' } };
     run(c, 'syncTurnCard()');

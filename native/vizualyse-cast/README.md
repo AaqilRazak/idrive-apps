@@ -15,6 +15,15 @@ the instrument cluster or the HUD, with its sound through the speakers.
 **Cast to cluster: on / off** on the iDrive page turns the whole service off
 (nothing plays, no QR code, the phone page closed) and is kept across restarts.
 
+## The map inside a cluster theme
+
+Since 0.5.0 a theme can have the CarPlay map in a place of its own (cluster-render's "Hosting from layers", its
+PROTOCOL.md): the theme asks for the `map` target with `host`, cluster-render tells every client, and Cast draws
+its map there, under the theme, cut to the part the theme wants (`src/hosted.js`), instead of on the cluster's own
+map. When the theme gives the place back the map is on the cluster map again. *Maps on cluster* is not needed.
+Cast's compact turn card stays away while a theme hosts the map. The phone's own card begins at y 44 of the map
+(before: 20), so a theme has room above it; the phone takes that over at its next connection.
+
 ## The touch screen
 
 Since 0.4.0 the iDrive app opens on this tool's **touch screen**, built
@@ -80,7 +89,7 @@ ffmpeg listens again.
 
 | Output | The phone draws | Sent to cluster-render |
 |---|---|---|
-| Cluster map | 984x480, placed at x 52-1036 of the 1088x480 `map` target (calibrated on the car: the cluster's soft vignette hides the outer ~130 px each side; the map reaches 60 px into it for a wider picture). Safe area 340x435 at 322,20 when centring (at the very top; 0.4.4-0.4.5 had 340x380 at 322,72, below the car's badge) | as drawn, 984x480 at up to 20 fps (cluster-render's governor keeps the link within its cap) |
+| Cluster map | 984x480, placed at x 52-1036 of the 1088x480 `map` target (calibrated on the car: the cluster's soft vignette hides the outer ~130 px each side; the map reaches 60 px into it for a wider picture). Safe area 340x411 at 322,44 when centring (room above it for the mark of a theme that hosts the map; before 0.5.0 340x435 at 322,20) | as drawn, 984x480 at up to 20 fps (cluster-render's governor keeps the link within its cap) |
 | HUD | by default the cluster map's picture (984x480, its safe area); in the HUD's alternate mode 1056x384, the band's own shape, no safe area | 528x192 at 15 fps, fitted (black either side by default), in the band (17-83 % of the width, 25-65 % of the height) |
 
 **The switch** (the iDrive page and the phone page, "CarPlay second screen:
@@ -128,12 +137,12 @@ request in `/run/hook111/zoom` that hook111 sends as `changeMapZoomLevel`.
 
 **Centring** ("CarPlay: centre the map" on the iDrive page, "Centre the map"
 on the phone page; on by default): the tool writes the target's safe area to
-`/run/hook111/safearea` (`x,y,w,h`; the map's 340x435 at y 20, centred across
+`/run/hook111/safearea` (`x,y,w,h`; the map's 340x411 at y 44, centred across
 its width; the HUD uses the map's) with the size when it plays, and the view
 area to `/run/hook111/viewarea`: 0 centred, 1 Maps' own layout. hook111 0.1.5
 offers both view areas and switches between them at once (`updateViewArea`).
 On the car the directions card follows the area's top edge and the time /
-distance card its bottom; 340x435 at y 20 is the owner's pick. 0.4.4-0.4.5 moved the top to y 72, under the model badge; 0.4.6 is back at y 20: with the app's own card at the very top more of the map shows (the card is the same size wherever it sits), and the compact turn card has the bottom. hook111 (0.1.4) puts it into `/info` as `viewAreas` and
+distance card its bottom; 0.5.0 has 340x411 at y 44; before, 340x435 at y 20. 0.4.4-0.4.5 moved the top to y 72, under the model badge; 0.4.6 is back at y 20: with the app's own card at the very top more of the map shows (the card is the same size wherever it sits), and the compact turn card has the bottom. hook111 (0.1.4) puts it into `/info` as `viewAreas` and
 answers `viewAreas` at SETUP; the phone centres its view on it from its next
 connection. On the car (2026-11-04, Google Maps): the car centred, the
 directions card above it. Without a safe area Google Maps puts the car low
