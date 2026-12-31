@@ -40,6 +40,27 @@ for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) same = same && out[y
 for (let y = 0; y < c.h / 2; y++) for (let x = 0; x < c.w / 2; x++) same = same && out[c.w * c.h + y * c.w + x] === 100 + x + 3 + y + 2 && out[c.w * c.h + y * c.w + c.w / 2 + x] === 200 - x - 3 - y - 2;
 ok('the cut: the same brightness and colours as in the whole picture', same);
 
+/* ---- a place higher than the picture (0.5.2) ---- */
+const tall = { into: 'panel', shown: 1, x: 1279, y: 92, w: 563, h: 486, src_x: 238, src_y: 0, src_w: 640, src_h: 480, layout: 'm340i-grow46/map' };
+ok('a place says how much it is higher, racing or not; nothing else is taken for it', [hosted.grown(tall), hosted.grown(Object.assign({}, tall, { layout: 'm340i-grow46/race' }))].every((g) => g.top === 52 && g.bottom === 20) && hosted.racing(Object.assign({}, tall, { layout: 'm340i-grow46/race' })) &&
+    ['', 'm340i-cluster/race', 'grow46', 'x/grow46', 'x-grow/map'].every((l) => hosted.grown(Object.assign({}, tall, { layout: l })) === null) && hosted.grown(Object.assign({}, tall, { h: 422 })) === null && hosted.grown(Object.assign({}, tall, { h: 2000 })) === null);
+[PERF, PLAIN].forEach((g, i) => { p = hosted.place(tall, ...g); ok('... the picture where it was, in its own shape, the rows round it' + (i ? ' (the plain mode)' : ''), p.crop.w === 640 && p.crop.h === 480 && p.vw === 640 && p.vh === 552 && p.x === 1279 && p.y === 92 && p.w === 563 && Math.abs(p.h - 486) <= 1 && p.y + p.h <= 578 && Math.abs(p.y + p.grow.top * p.h / p.vh - 138) < 1); });
+{
+    const ww = 1088, hh = 480, src = Buffer.alloc(ww * hh * 3 / 2), at = hosted.place(tall, ...PERF), c = at.crop, g = at.grow;
+    for (let y = 0; y < hh; y++) for (let x = 0; x < ww; x++) src[y * ww + x] = 60 + (x >> 3) % 90 + (y >> 2);
+    for (let i = ww * hh; i < src.length; i++) src[i] = 100 + (i % 50);
+    const out2 = hosted.cut(src, ww, hh, c, Buffer.alloc(at.vw * at.vh * 3 / 2, 255), g), plain = hosted.cut(src, ww, hh, c, Buffer.alloc(c.w * c.h * 3 / 2));
+    let mid = true, up = 0, dn = 0, tone = true, jump = 0;
+    for (let y = 8; y < 472; y++) for (let x = 0; x < 640; x++) mid = mid && out2[(g.top + y) * 640 + x] === plain[y * 640 + x];
+    for (let y = 4; y < 236; y++) for (let x = 0; x < 640; x++) mid = mid && out2[640 * 552 + (g.top / 2 + y) * 640 + x] === plain[640 * 480 + y * 640 + x];
+    const mean = (y) => { let n = 0; for (let x = 0; x < 640; x++) n += out2[y * 640 + x]; return n / 640; };
+    for (let y = 1; y <= g.top; y++) if (mean(y) >= mean(y - 1) - 0.5) up++;
+    for (let y = 532; y < 551; y++) if (mean(y + 1) <= mean(y) + 0.5) dn++;
+    for (let i = 640 * 552; i < 640 * 552 + 640 * g.top / 2; i++) tone = tone && out2[i] >= 96 && out2[i] <= 156;
+    for (let y = 1; y < 552; y++) jump = Math.max(jump, Math.abs(mean(y) - mean(y - 1)));
+    ok('... the picture itself untouched but for a soft seam; the rows darker outwards, their colours with them, no step anywhere', mid && up === g.top && dn === 19 && tone && jump < 3);
+    ok('... what a picture costs is counted without them', hosted.cost(null, out2, 640, 552, true, g) === 153600 && hosted.cost(out2, Buffer.from(out2), 640, 552, true, g) === 0);
+}
 /* ---- server.js ---- */
 const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
 const a = src.indexOf('/* ---- the cluster map in a cluster theme'), b = src.indexOf("/* The largest rect of w:h inside");
@@ -72,6 +93,8 @@ run('setMapHost(wing)');
 ok('the map\'s page again: in the theme again, with the newest picture', lastMade().target === 'panel' && lastFrame()[2] === 2);
 run('hostRefused = hostKey(mapHost); placeVideo(player)');
 ok('the place refused: its own slot rather than nowhere', lastMade().target === 'map' && run('mapHosted()') === false);
+X.tall = tall; run('setMapHost(tall)');
+ok('a higher place: a layer as high, the last picture with its rows at once; the word that the revs race makes nothing anew', lastMade().vh === 552 && lastMade().h >= 485 && lastFrame()[1] === 640 * 552 * 1.5 && (() => { const m = X.made.length; run('setMapHost(Object.assign({}, tall, { layout: "m340i-grow46/race" }))'); return X.made.length === m && X.pl.flow.race === true; })());
 run('setMapHost(null)'); n = X.made.length; run('setMapHost({ into: "" })');
 ok('the theme gone: its own slot; said twice, once', lastMade().target === 'map' && X.made.length === n);
 X.pl2 = { frames: 0, home: Object.assign({}, X.pl.home, { target: 'hud' }) }; X.player = X.pl2; n = X.made.length;

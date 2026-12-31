@@ -32,6 +32,12 @@ that moves little, 19 a second of a 640x480 one that scrolls as a whole. A theme
 place's `layout`, `<any name>/race`: the map then has a picture every 400 ms until the word is taken back. The map
 on its own slot is as before. ffmpeg runs at `nice` 5, behind what draws the cluster.
 
+Since 0.5.2 a theme's place can be higher than the part of the map that goes there: the owner in its `layout` ends in
+`-grow<N>` (`<any name>-grow46/map`), N px of the panel above the picture and the rest below. Cast draws the
+picture's first and last rows on there, softer and darker with the distance, in the picture it sends. cluster-render
+can draw such edges itself (`edge_top`, ...), but since its 0.11.12 with a shader so large that it reset a G20's
+cluster. A place without that word is as before.
+
 ## The touch screen
 
 Since 0.4.0 the iDrive app opens on this tool's **touch screen**, built

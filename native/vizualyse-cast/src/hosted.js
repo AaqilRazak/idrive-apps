@@ -13,6 +13,7 @@
  *       hosted, or the part misses the picture: its own slot)
  *   cut(atlas, vw, vh, crop, out)   that part of a 4:2:0 atlas (the Y plane, then
  *       each chroma row's U half and V half) as an atlas of its own
+ *   grown(host)         the rows a theme wants above and below the picture (0.5.2)
  *   racing(host)        the theme says its rev pointer races: it needs the way to
  *       the display more than the map does
  *   new Flow()          when a picture may go (0.5.1), below */
@@ -22,9 +23,32 @@ const num = (v) => typeof v === 'number' && isFinite(v);
 /* cluster-render refuses a hosted layer smaller than this. */
 const MIN_W = 64, MIN_H = 32;
 
+/* A theme's place can be higher than the part of the map that goes there: the
+ * layout's owner says so, '<any name>-grow<N>/...' (N px of the panel above the
+ * picture, the rest below). cluster-render can draw such edges itself, but since
+ * its 0.11.12 with a program so large that it reset a G20's cluster; here they are
+ * part of the picture, and the display draws no more than that.
+ * -> { top, bottom } in the part's own pixels (even, the whole a multiple of 4),
+ * or null: a place in the picture's own shape. */
+function grown(host) {
+    const m = /-grow(\d{1,3})\/[a-z0-9_-]+$/.exec(String((host && host.layout) || ''));
+    if (!m || !(host.w > 0 && host.h > 0 && host.src_w > 0 && host.src_h > 0)) return null;
+    const k = host.src_w / host.w, more = Math.floor((host.h * k - host.src_h) / 4) * 4;
+    if (more < 4 || more > host.src_h / 2) return null;
+    const top = Math.min(more, Math.round(Number(m[1]) * k / 2) * 2);
+    return { top: top, bottom: more - top };
+}
+
 function place(host, rect, vw, vh) {
     if (!host || !host.into) return null;
     if (host.shown === 0 || host.shown === false) return { hidden: true };
+    const g = grown(host);
+    if (g) {
+        /* the part itself, in the shape it has; then the rows round it */
+        const k = host.h / (host.src_h + g.top + g.bottom), in_ = place(Object.assign({}, host, { layout: '', y: 0, h: host.src_h }), rect, vw, vh);
+        const whole = in_ && !in_.hidden && in_.crop.h === host.src_h && in_.h === host.src_h && vh === rect.h && vw === rect.w;
+        if (whole && in_.vh + g.top + g.bottom <= 720) return { crop: in_.crop, x: in_.x, y: host.y, w: in_.w, h: Math.round(host.src_h * k + (g.top + g.bottom) * k), vw: in_.vw, vh: in_.vh + g.top + g.bottom, grow: g };
+    }
     if (!(host.w > 0 && host.h > 0 && num(host.x) && num(host.y))) return null;
     /* no part named: all of the map target (1088x480) */
     const src = host.src_w > 0 && host.src_h > 0 ? { x: host.src_x || 0, y: host.src_y || 0, w: host.src_w, h: host.src_h } : { x: 0, y: 0, w: 1088, h: 480 };
@@ -44,17 +68,57 @@ function place(host, rect, vw, vh) {
     return { crop: { x: cx, y: cy, w: cw, h: ch }, x: x, y: y, w: w, h: h, vw: cw, vh: ch };
 }
 
-function cut(atlas, vw, vh, c, out) {
+function cut(atlas, vw, vh, c, out, grow) {
+    const g = grow || { top: 0, bottom: 0 }, high = c.h + g.top + g.bottom;
     for (let r = 0; r < c.h; r++) {
         const from = (c.y + r) * vw + c.x;
-        atlas.copy(out, r * c.w, from, from + c.w);
+        atlas.copy(out, (g.top + r) * c.w, from, from + c.w);
     }
-    const base = vw * vh, to = c.w * c.h, half = c.w / 2, cx = c.x / 2;
+    const base = vw * vh, to = c.w * high, half = c.w / 2, cx = c.x / 2;
     for (let r = 0; r < c.h / 2; r++) {
-        const from = base + (c.y / 2 + r) * vw, at = to + r * c.w;
+        const from = base + (c.y / 2 + r) * vw, at = to + (g.top / 2 + r) * c.w;
         atlas.copy(out, at, from + cx, from + cx + half);
         atlas.copy(out, at + half, from + vw / 2 + cx, from + vw / 2 + cx + half);
     }
+    return grow ? edges(out, c.w, high, g) : out;
+}
+
+/* The rows above and below (grown): the picture's own row INSET in from its edge
+ * drawn on, softer along the row (BLUR px either way) and darker with the distance;
+ * the picture's first FADE rows come out of it. out: the atlas with room for them,
+ * the picture already in its middle (cut's `grow`). */
+const INSET = 2, FADE = 8, BLUR = 18, DIM = 216, LEAST = 0.25;
+function soft(row, from, n, out) {
+    /* a running mean, twice: near enough to a bell */
+    let a = row, at = from;
+    for (let pass = 0; pass < 2; pass++) {
+        const r = Math.min(BLUR >> 1, n - 1); let sum = 0;
+        for (let i = -r; i <= r; i++) sum += a[at + Math.max(0, i)];
+        const b = pass ? out : new Uint8Array(n), w = 2 * r + 1;
+        for (let x = 0; x < n; x++) { b[x] = (sum + r) / w; sum += a[at + Math.min(n - 1, x + r + 1)] - a[at + Math.max(0, x - r)]; }
+        a = b; at = 0;
+    }
+    return out;
+}
+function edges(out, w, h, g) {
+    const line = new Uint8Array(w);
+    /* one plane's rows: from `base`, `wide` bytes a row of n samples at x, `rows` of them; mid: what no colour is */
+    const plane = (base, x, n, rows, t, b, mid, half) => [[t, 1], [b, -1]].forEach((s) => {
+        const many = s[0]; if (!many) return;
+        const first = s[1] > 0 ? t : rows - b - 1, src = first + s[1] * (INSET / half);
+        soft(out, base + src * w + x, n, line);
+        for (let d = 1; d <= many; d++) {
+            const k = Math.max(LEAST, 1 - d * half / DIM), to = base + (first - s[1] * d) * w + x;
+            for (let i = 0; i < n; i++) out[to + i] = mid + (line[i] - mid) * k + 0.5;
+        }
+        for (let d = 0; d < FADE / half; d++) {
+            const k = (d + 0.5) / (FADE / half), to = base + (first + s[1] * d) * w + x;
+            for (let i = 0; i < n; i++) out[to + i] = line[i] + (out[to + i] - line[i]) * k + 0.5;
+        }
+    });
+    plane(0, 0, w, h, g.top, g.bottom, 0, 1);
+    plane(w * h, 0, w / 2, h / 2, g.top / 2, g.bottom / 2, 128, 2);
+    plane(w * h, w / 2, w / 2, h / 2, g.top / 2, g.bottom / 2, 128, 2);
     return out;
 }
 
@@ -72,8 +136,10 @@ function racing(host) { return !!host && !!host.into && /\/race$/.test(String(ho
  * picture every RACE_MS.
  *   wait(now)          0: a picture may go; else ms until one may
  *   sent(bytes, now)   one went
- *   cost(a, b, w, h, packed)   about what the renderer writes to turn atlas a into
- *       b (a null: all of it): the luma's 4 rows x 64 pixels that differ */
+ *   cost(a, b, w, h, packed, grow)   about what the renderer writes to turn atlas a
+ *       into b (a null: all of it): the luma's 4 rows x 64 pixels that differ. The
+ *       rows round a grown picture change with its own first and last, and are one
+ *       soft shade: they are left out */
 const RATE = 3000, BURST = 150 * RATE, RACE_MS = 400;      /* bytes a ms */
 class Flow {
     constructor() { this.room = BURST; this.at = null; this.last = null; this.race = false; }
@@ -87,11 +153,11 @@ class Flow {
     sent(bytes, now) { this.room -= bytes; this.last = now; }
 }
 const SPAN = 64;
-function cost(a, b, w, h, packed) {
+function cost(a, b, w, h, packed, grow) {
     const each = packed ? 0.5 : 1.5;
-    if (!a || a.length !== b.length) return w * h * each;
+    if (!a || a.length !== b.length) return w * (h - (grow ? grow.top + grow.bottom : 0)) * each;
     let n = 0;
-    for (let y = 0; y < h; y += 4) {
+    for (let y = grow ? grow.top : 0; y < h - (grow ? grow.bottom : 0); y += 4) {
         const r0 = y * w, r1 = (y + 2) * w;
         for (let x = 0; x < w; x += SPAN) {
             const e = Math.min(x + SPAN, w);
@@ -101,4 +167,4 @@ function cost(a, b, w, h, packed) {
     return n * 4 * each;
 }
 
-module.exports = { place, cut, racing, cost, Flow, RATE, RACE_MS };
+module.exports = { place, grown, cut, racing, cost, Flow, RATE, RACE_MS };

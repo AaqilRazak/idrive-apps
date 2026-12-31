@@ -259,7 +259,7 @@ function atlas(i420, w, h, out) {
  * (its `host` event), null: nobody. hostRefused: a place the renderer refused
  * our layer in: the map on its own slot until the host changes. */
 let mapHost = null, hostRefused = null;
-const hostKey = (h) => (h ? JSON.stringify([h.into, h.shown, h.x, h.y, h.w, h.h, h.src_x, h.src_y, h.src_w, h.src_h]) : '');
+const hostKey = (h) => (h ? JSON.stringify([h.into, h.shown, h.x, h.y, h.w, h.h, h.src_x, h.src_y, h.src_w, h.src_h, hosted.grown(h)]) : '');
 function mapHosted() { return !!mapHost && hostRefused !== hostKey(mapHost); }
 
 /* The video's layer, made where it belongs now: in the theme that hosts the
@@ -301,8 +301,8 @@ function showFrame(p, whole, again) {
     p.flowDue = false;
     clearTimeout(p.flowTimer);
     p.flowTimer = null;
-    const at = p.hosted, cut = hosted.cut(whole, p.home.vw, p.home.vh, at.crop, p.cut);
-    p.flow.sent(hosted.cost(p.cutSent, cut, at.vw, at.vh, cr.alwaysPacked), now);
+    const at = p.hosted, cut = hosted.cut(whole, p.home.vw, p.home.vh, at.crop, p.cut, at.grow);
+    p.flow.sent(hosted.cost(p.cutSent, cut, at.vw, at.vh, cr.alwaysPacked, at.grow), now);
     cr.frame(p.video, cut, p.frames);
     p.cut = p.cutSent || Buffer.alloc(cut.length);
     p.cutSent = cut;
