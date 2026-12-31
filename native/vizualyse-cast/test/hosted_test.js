@@ -44,9 +44,12 @@ ok('the cut: the same brightness and colours as in the whole picture', same);
 const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'server.js'), 'utf8');
 const a = src.indexOf('/* ---- the cluster map in a cluster theme'), b = src.indexOf("/* The largest rect of w:h inside");
 if (a < 0 || b < 0) throw new Error('server.js has no hosted block');
-const X = { hosted, Buffer, player: null, made: [], drops: [], frames: [], cards: 0, log() {}, syncTurnCard() { X.cards++; } };
+let clock = 1000;       // ms, moved by hand
+const timers = [];
+const X = { hosted, Buffer, process: { hrtime: () => [Math.floor(clock / 1000), (clock % 1000) * 1e6] }, setTimeout: (f, ms) => { const t = { f, at: clock + ms }; timers.push(t); return t; }, clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); }, player: null, made: [], drops: [], frames: [], cards: 0, log() {}, syncTurnCard() { X.cards++; } };
 let ref = 0;
-X.cr = { video: (o) => { X.made.push(Object.assign({ ref: ++ref }, o)); return ref; }, drop: (r) => X.drops.push(r), frame: (r, px, id) => X.frames.push([r, px.length, id]) };
+const pass = (ms) => { const end = clock + ms; for (;;) { const t = timers.filter((x) => x.at <= end).sort((q, r) => q.at - r.at)[0]; if (!t) break; clock = Math.max(clock, t.at); timers.splice(timers.indexOf(t), 1); t.f(); } clock = end; };
+X.cr = { alwaysPacked: true, video: (o) => { X.made.push(Object.assign({ ref: ++ref }, o)); return ref; }, drop: (r) => X.drops.push(r), frame: (r, px, id) => X.frames.push([r, px.length, id]) };
 vm.createContext(X); vm.runInContext(src.slice(a, b), X);
 const run = (js) => vm.runInContext(js, X);
 X.pl = { frames: 0, home: { target: 'map', z: 1, contend: true, prewarm: true, yield: false, map_updates: true, x: 0, y: 0, w: 1088, h: 480, vw: 1088, vh: 480, fps: 30 } };
@@ -56,11 +59,13 @@ run('placeVideo(pl); showFrame(pl, full)');
 ok('no theme: the map on its own slot, as before', lastMade().target === 'map' && lastMade().contend === true && lastMade().hosted === undefined && lastFrame()[1] === 783360 && X.pl.frames === 1);
 run('setMapHost(wing)');
 ok('a theme hosts it: the old layer gone, a new one on the panel marked as the hosted map', X.drops.length === 1 && lastMade().target === 'panel' && lastMade().hosted === 'map' && lastMade().w === 967 && lastMade().vw === 832 &&
-    lastMade().contend === false && lastMade().prewarm === false && lastMade().map_updates === true);
+    lastMade().contend === false && lastMade().prewarm === false);
+ok('... every write packed there, and not on its own slot', lastMade().always_packed === true && lastMade().map_updates === undefined && X.made[0].always_packed === undefined && X.made[0].map_updates === true);
 ok('... the last picture there at once (a still map sends none), only its part, not counted twice', lastFrame()[0] === lastMade().ref && lastFrame()[1] === 832 * 460 * 1.5 && X.pl.frames === 1);
 let n = X.made.length;
 run('setMapHost(Object.assign({}, wing))');
 ok('... said again: nothing made anew', X.made.length === n);
+pass(1000);
 run('setMapHost(Object.assign({}, wing, { shown: 0 })); showFrame(pl, full)');
 ok('another of the theme\'s pages: no layer at all, the pictures still counted', X.made.length === n && X.pl.video === null && X.pl.frames === 2 && lastFrame()[2] === 1);
 run('setMapHost(wing)');
@@ -72,5 +77,45 @@ ok('the theme gone: its own slot; said twice, once', lastMade().target === 'map'
 X.pl2 = { frames: 0, home: Object.assign({}, X.pl.home, { target: 'hud' }) }; X.player = X.pl2; n = X.made.length;
 run('setMapHost(wing); placeVideo(pl2)');
 ok('the picture on the HUD: left where it is', lastMade().target === 'hud' && X.made.length === n + 1);
+
+/* ---- the way to the display shared with the theme's pointers (0.5.1) ---- */
+ok('a theme whose revs race says so in the place\'s layout, any theme; nothing else is taken for it', hosted.racing({ into: 'panel', layout: 'm340i-cluster/race' }) && !hosted.racing({ into: 'panel', layout: 'm340i-cluster/map' }) &&
+    !hosted.racing({ into: 'panel' }) && !hosted.racing({ into: '', layout: 'a/race' }) && !hosted.racing(null));
+const A = Buffer.alloc(640 * 480 * 3 / 2, 5), B = Buffer.from(A);
+ok('the same picture costs nothing, the first all of it', hosted.cost(A, B, 640, 480, true) === 0 && hosted.cost(null, B, 640, 480, true) === 153600 && hosted.cost(null, B, 640, 480, false) === 460800);
+B[640 * 100 + 70] = 9;
+ok('a change costs its piece', hosted.cost(A, B, 640, 480, true) === 64 * 4 / 2);
+/* pictures at 30 a second for 10 s: scrolling (all of it new), standing, and with the revs racing */
+const drive = (moving, race, rate) => {
+    X.frames.length = 0; clock += 5000; timers.length = 0;
+    X.pl = { frames: 0, home: X.pl.home }; X.player = X.pl;
+    run('mapHost = null; hostRefused = null');
+    X.host = Object.assign({}, { into: 'panel', shown: 1, x: 1286, y: 138, w: 563, h: 422, src_x: 262, src_y: 0, src_w: 640, src_h: 480 }, race ? { layout: 't/race' } : {});
+    run('setMapHost(host)');
+    let bytes = 0; const cr = X.cr.frame, t0 = clock; X.cr.frame = (r, px, id) => { bytes += 153600; X.frames.push([r, px.length, id]); };
+    for (let i = 0; i < 10 * rate; i++) { if (moving) X.full = Buffer.alloc(783360, i % 250); X.full[5] = 1; run('showFrame(pl, full)'); pass(1000 / rate); }
+    X.cr.frame = cr;
+    return { fps: X.frames.length / (clock - t0) * 1000, mb: bytes / (clock - t0) / 1000 };
+};
+let d = drive(true, false, 30);
+ok('a map that scrolls: as many pictures as fit beside the pointers (' + d.fps.toFixed(1) + ' a second, ' + d.mb.toFixed(2) + ' MB/s)', d.fps > 18 && d.fps < 21 && d.mb < 3.2);
+d = drive(false, false, 30);
+ok('one that stands or moves a little: all its pictures (' + d.fps.toFixed(1) + ' a second)', d.fps > 29);
+d = drive(true, true, 30);
+ok('the revs race: a picture now and then (' + d.fps.toFixed(1) + ' a second, ' + d.mb.toFixed(2) + ' MB/s)', d.fps > 2 && d.fps < 3 && d.mb < 0.45);
+pass(500); n = X.made.length; X.full = Buffer.alloc(783360, 76); run('showFrame(pl, full)'); const f0 = X.frames.length;
+X.full = Buffer.alloc(783360, 77); run('showFrame(pl, full)');
+run('setMapHost(Object.assign({}, host, { layout: "" }))'); pass(5);
+ok('... over: the newest picture at once, on the same layer', X.made.length === n && X.frames.length === f0 + 1 && X.pl.flow.race === false);
+run('setMapHost(host)');
+ok('... and again: no layer made anew', X.made.length === n && X.pl.flow.race === true);
+X.frames.length = 0; X.full = Buffer.alloc(783360, 78); run('showFrame(pl, full)'); const held = X.frames.length; pass(450);
+ok('the last picture before the map stands still is shown, late rather than never', held === 0 && X.frames.length === 1 && X.pl.cutSent[0] === 78);
+X.full = Buffer.alloc(783360, 79); run('showFrame(pl, full)'); X.frames.length = 0; X.pl.partial = true; pass(450);
+ok('... but not one that is half overwritten by the next', X.frames.length === 0);
+run('setMapHost(null)'); X.pl.partial = false; X.frames.length = 0;
+for (let i = 0; i < 30; i++) { run('showFrame(pl, full)'); pass(33); }
+ok('on its own slot: every picture, as before', X.frames.length === 30 && X.pl.flow === null);
+
 console.log(failed ? failed + ' FAILED' : 'all hosted map tests passed');
 process.exit(failed ? 1 : 0);

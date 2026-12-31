@@ -55,6 +55,9 @@ const PROXY_PORT = PORT + 1;
 const INTERNET_UID = 12999;
 const IFNAME = 'wlan0';
 const FFMPEG = process.env.CAST_FFMPEG || path.join(HERE, 'ffmpeg');
+/* The decoder's three threads give way to what draws the cluster (the renderer
+ * and a theme's pointers) when the head unit is busy; without nice: as before. */
+const NICE = ['/usr/bin/nice', '/bin/nice'].filter((f) => { try { fs.accessSync(f, fs.constants.X_OK); return true; } catch (e) { return false; } })[0] || '';
 /* the compact turn card's source (turncard/, turncard.js) */
 const TURNCARD = process.env.CAST_TURNCARD || path.join(HERE, 'cast-turncard');
 const PYTHON = '/var/opt/mgu-python/current/bin/python3';
@@ -268,8 +271,18 @@ function placeVideo(p) {
     p.hosted = at;
     p.layerOpts = !at || at.hidden ? h : Object.assign({}, h, { target: mapHost.into, hosted: 'map', x: at.x, y: at.y, w: at.w, h: at.h, vw: at.vw, vh: at.vh,
         /* the slot is the theme's: ours neither takes it nor waits for it */
-        contend: false, prewarm: false, yield: true });
-    if (at && !at.hidden) p.cut = Buffer.alloc(at.vw * at.vh * 3 / 2);
+        contend: false, prewarm: false, yield: true,
+        /* every write packed: the theme's rev pointer shares the way to the display (hosted.js Flow) */
+        always_packed: true, map_updates: undefined });
+    clearTimeout(p.flowTimer);
+    p.flowTimer = null;
+    p.flow = null;
+    if (at && !at.hidden) {
+        p.cut = Buffer.alloc(at.vw * at.vh * 3 / 2);
+        p.cutSent = null;
+        p.flow = new hosted.Flow();
+        p.flow.race = hosted.racing(mapHost);
+    }
     p.video = at && at.hidden ? null : cr.video(p.layerOpts);
     /* a map that stands still sends no picture for seconds: the last one again */
     if (p.shownFrame) showFrame(p, p.shownFrame, true);
@@ -280,12 +293,39 @@ function showFrame(p, whole, again) {
     if (!again) p.frames++;
     p.shownFrame = whole;
     if (!p.video) return;
-    cr.frame(p.video, p.hosted ? hosted.cut(whole, p.home.vw, p.home.vh, p.hosted.crop, p.cut) : whole, p.frames);
+    if (!p.flow) { cr.frame(p.video, whole, p.frames); return; }
+    /* in a theme: no more than the way to the display carries beside its pointers;
+     * the newest picture left out goes when there is room again */
+    const now = mono(), wait = p.flow.wait(now);
+    if (wait > 0) { p.flowDue = true; flowLater(p, wait); return; }
+    p.flowDue = false;
+    clearTimeout(p.flowTimer);
+    p.flowTimer = null;
+    const at = p.hosted, cut = hosted.cut(whole, p.home.vw, p.home.vh, at.crop, p.cut);
+    p.flow.sent(hosted.cost(p.cutSent, cut, at.vw, at.vh, cr.alwaysPacked), now);
+    cr.frame(p.video, cut, p.frames);
+    p.cut = p.cutSent || Buffer.alloc(cut.length);
+    p.cutSent = cut;
+}
+function mono() { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; }
+/* (while a next picture is half here, that one is the newest) */
+function flowLater(p, ms) {
+    if (p.flowTimer) return;
+    p.flowTimer = setTimeout(() => { p.flowTimer = null; if (player === p && p.flow && p.flowDue && !p.partial) showFrame(p, p.shownFrame, true); }, Math.ceil(ms));
+}
+/* The theme's revs race, or do no more: the map's pictures seldom, or as before. */
+function setRacing(on) {
+    const p = player;
+    if (!p || !p.flow || p.flow.race === on) return;
+    p.flow.race = on;
+    clearTimeout(p.flowTimer);
+    p.flowTimer = null;
+    if (p.flowDue) flowLater(p, Math.max(1, p.flow.wait(mono())));
 }
 /* The host changed (or went, with the renderer's connection). */
 function setMapHost(ev) {
     const next = ev && ev.into ? ev : null;
-    if (hostKey(next) === hostKey(mapHost)) return;
+    if (hostKey(next) === hostKey(mapHost)) { mapHost = next; setRacing(hosted.racing(next)); return; }
     mapHost = next;
     hostRefused = null;
     log('render: the cluster map ' + (!next ? 'on its own slot' : next.shown === 0 ? 'hidden by the cluster theme (another of its pages)' : 'in the cluster theme: ' + next.w + 'x' + next.h + ' at ' + next.x + ',' + next.y));
@@ -450,7 +490,7 @@ function play(opts) {
 
     const env = Object.assign({}, process.env, { http_proxy: 'http://127.0.0.1:' + PROXY_PORT, https_proxy: 'http://127.0.0.1:' + PROXY_PORT });
     /* fd 3: the sound; fd 4: the CarPlay preview */
-    const ff = spawn(FFMPEG, args, { env: env, stdio: [perf ? 'pipe' : 'ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
+    const ff = spawn(NICE || FFMPEG, NICE ? ['-n', '5', FFMPEG].concat(args) : args, { env: env, stdio: [perf ? 'pipe' : 'ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
     const p = { ff: ff, py: null, opts: opts, video: null, started: Date.now(), frames: 0, lastErr: [], perf: perf };
     player = p;
     if (perf) {
@@ -524,6 +564,7 @@ function play(opts) {
                     const n = Math.min(size - have, d.length - off);
                     d.copy(frame, have, off, off + n);
                     have += n; off += n;
+                    p.partial = have !== size;
                     if (have === size) {
                         have = 0;
                         showFrame(p, frame);

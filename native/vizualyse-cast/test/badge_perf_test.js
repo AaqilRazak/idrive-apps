@@ -49,7 +49,7 @@ function ctx() {
         play: (o) => c.plays.push(o), carplayOpts: (out) => ({ source: 'carplay', output: out }),
         /* the compact turn card's block sits in the same part of server.js */
         TurnCard: class extends require('events') { running() { return false; } start() {} stop() {} }, TURNCARD: '/x', MAP_YIELD: false,
-        Date: { now: () => c.now }, console: console, process: { env: {} }, Buffer: Buffer, hosted: require('../src/hosted.js'),
+        Date: { now: () => c.now }, console: console, process: { env: {}, hrtime: process.hrtime }, setTimeout: setTimeout, clearTimeout: clearTimeout, Buffer: Buffer, hosted: require('../src/hosted.js'),
     });
     vm.createContext(c);
     vm.runInContext(code, c);

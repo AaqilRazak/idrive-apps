@@ -12,7 +12,10 @@
  *       pixels), { hidden: true } (the host shows it nowhere), or null (not
  *       hosted, or the part misses the picture: its own slot)
  *   cut(atlas, vw, vh, crop, out)   that part of a 4:2:0 atlas (the Y plane, then
- *       each chroma row's U half and V half) as an atlas of its own */
+ *       each chroma row's U half and V half) as an atlas of its own
+ *   racing(host)        the theme says its rev pointer races: it needs the way to
+ *       the display more than the map does
+ *   new Flow()          when a picture may go (0.5.1), below */
 'use strict';
 
 const num = (v) => typeof v === 'number' && isFinite(v);
@@ -55,4 +58,47 @@ function cut(atlas, vw, vh, c, out) {
     return out;
 }
 
-module.exports = { place, cut };
+/* The place's layout (cluster-render 0.10, PROTOCOL.md "The host's layout": carried
+ * to every app, read by none but us): a theme whose rev pointer races says so. */
+function racing(host) { return !!host && !!host.into && /\/race$/.test(String(host.layout || '')); }
+
+/* The map and the theme's own pointers go to the display over one connection,
+ * one behind the other. A map that scrolls was written at up to 5.5 MB a second,
+ * which is more than that connection was measured to carry (4.2 MB a second on a
+ * G22): the pointers then waited behind a queue of pictures, half a second and
+ * more. So a hosted map goes in cluster-render's packed form alone (half a byte a
+ * pixel, a third of the exact one), at no more than RATE; a still or slow map
+ * costs little and has all its pictures. While the theme says its revs race: a
+ * picture every RACE_MS.
+ *   wait(now)          0: a picture may go; else ms until one may
+ *   sent(bytes, now)   one went
+ *   cost(a, b, w, h, packed)   about what the renderer writes to turn atlas a into
+ *       b (a null: all of it): the luma's 4 rows x 64 pixels that differ */
+const RATE = 3000, BURST = 150 * RATE, RACE_MS = 400;      /* bytes a ms */
+class Flow {
+    constructor() { this.room = BURST; this.at = null; this.last = null; this.race = false; }
+    wait(now) {
+        if (this.at === null || now < this.at) this.at = now;
+        this.room = Math.min(BURST, this.room + (now - this.at) * RATE);
+        this.at = now;
+        const gap = this.race && this.last !== null && now >= this.last ? Math.max(0, this.last + RACE_MS - now) : 0;
+        return Math.max(gap, this.room > 0 ? 0 : Math.ceil((1 - this.room) / RATE));
+    }
+    sent(bytes, now) { this.room -= bytes; this.last = now; }
+}
+const SPAN = 64;
+function cost(a, b, w, h, packed) {
+    const each = packed ? 0.5 : 1.5;
+    if (!a || a.length !== b.length) return w * h * each;
+    let n = 0;
+    for (let y = 0; y < h; y += 4) {
+        const r0 = y * w, r1 = (y + 2) * w;
+        for (let x = 0; x < w; x += SPAN) {
+            const e = Math.min(x + SPAN, w);
+            if (b.compare(a, r0 + x, r0 + e, r0 + x, r0 + e) !== 0 || b.compare(a, r1 + x, r1 + e, r1 + x, r1 + e) !== 0) n += e - x;
+        }
+    }
+    return n * 4 * each;
+}
+
+module.exports = { place, cut, racing, cost, Flow, RATE, RACE_MS };

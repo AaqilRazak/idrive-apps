@@ -24,6 +24,14 @@ map. When the theme gives the place back the map is on the cluster map again. *M
 Cast's compact turn card stays away while a theme hosts the map. The phone's own card begins at y 44 of the map
 (before: 20), so a theme has room above it; the phone takes that over at its next connection.
 
+Since 0.5.1 that map leaves room for the theme's own pointers. Both go to the display over one connection, one
+behind the other; a scrolling map was written at up to 5.5 MB a second, more than that connection was measured to
+carry on a G22 (4.2), so a rev needle waited behind a queue of pictures. In a theme the map now goes in
+cluster-render's packed form alone, at no more than 3 MB a second (`Flow` in `src/hosted.js`): all pictures of a map
+that moves little, 19 a second of a 640x480 one that scrolls as a whole. A theme whose revs race says so in its
+place's `layout`, `<any name>/race`: the map then has a picture every 400 ms until the word is taken back. The map
+on its own slot is as before. ffmpeg runs at `nice` 5, behind what draws the cluster.
+
 ## The touch screen
 
 Since 0.4.0 the iDrive app opens on this tool's **touch screen**, built
