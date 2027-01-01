@@ -107,7 +107,7 @@ Its lines in the app log start with `MHDC`.
 node tools/test_dme.js                      # the control against a simulated engine computer
 node tools/test_page.js                     # the package, and the app without the renderer
 node tools/test_screen.js                   # the drawn page: touch, the controller, the renderer going and coming
-node tools/make_page.js mhd_control@0.2.0   # after a change of the page
+node tools/make_page.js mhd_control@0.3.0   # after a change of the page
 node tools/draw.js <dev>                    # after a change of a drawing (needs Chrome, three.js, the font)
 node tools/build.js                         # the source package
 ```

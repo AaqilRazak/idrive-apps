@@ -1,6 +1,6 @@
 {
   "name": "mhd_control",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "MHD Control: the exhaust flap (stock, always open, always closed), the engine map with your own names, and max cooling of an MHD+ tuned engine computer, set once in the engine computer itself",
   "private": false,
   "main": "javascript/runner.js",

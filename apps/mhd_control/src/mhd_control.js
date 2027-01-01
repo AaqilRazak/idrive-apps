@@ -107,6 +107,8 @@ class MhdControlApp extends OnlineApp {
         const foregroundStart = this._startedForeground();
         this._link = new DmeLink(require('oap-sdk/src/someip/someipBuilders'), logger);
         this._dme = new MhdDme(this._link, logger, { last: this._settings.last, saveLast: (last) => this._settings.saveLast(last) });
+        if (this._settings.last.flap !== null) this._settings.share(this._settings.last.flap);
+        this._dme.on('change', () => { const f = this._dme.flap; if (f && (f.from === 'dme' || f.from === 'set')) this._settings.share(f.value); });
         this._dme.on('change', () => this._render());
         this._screen = new Screen({ log: logger, proxies: PROXIES, model: () => this._model(), act: (act) => this._act(act),
             proxy: (mode, i, label) => this._writeProxy(mode, i, label) });

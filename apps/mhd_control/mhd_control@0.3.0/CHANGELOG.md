@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- The exhaust flap's setting for other apps: the M340i Cluster theme shows it
+  on its Setup page. It is written down in the head unit's memory when it is
+  set here or read from the engine computer; nothing more is asked of the
+  engine computer, and nobody can set it that way.
+
 ## 0.2.0
 
 - A new screen: sections on the left, a 3D picture of the engine computer,

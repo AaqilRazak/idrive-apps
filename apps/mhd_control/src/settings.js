@@ -69,6 +69,20 @@ class Settings {
         return this._save();
     }
 
+    /* The flap for other apps (the M340i Cluster theme's Setup page): a small file in
+     * memory, gone with a restart, written when it is set here or read from the
+     * engine computer. Nobody has to answer, and nothing is asked for it. */
+    share(flap) {
+        if (!Number.isInteger(flap) || flap < 0 || flap > 2 || flap === this._shared) return false;
+        const file = process.env.MHD_CONTROL_SHARE || '/dev/shm/mhd_control.state.json';
+        try {
+            fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, flap: flap }), { mode: 0o644 });
+            fs.renameSync(file + '.tmp', file);
+            this._shared = flap;
+            return true;
+        } catch (e) { this.log.warn('flap not shared: ' + e.message); return false; }
+    }
+
     saveLast(last) {
         this.last = { flap: last.flap, map: last.map };
         return this._save();
